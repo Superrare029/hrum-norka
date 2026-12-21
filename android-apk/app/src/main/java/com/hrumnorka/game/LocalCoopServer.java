@@ -50,8 +50,8 @@ import java.util.regex.Pattern;
 public class LocalCoopServer {
     private static final int MAX_HEADER_BYTES = 16 * 1024;
     private static final int MAX_BODY_BYTES = 4 * 1024 * 1024;
-    private static final int SOCKET_TIMEOUT_MS = 4000;
-    private static final int MAX_KEEPALIVE_REQUESTS = 200;
+    private static final int SOCKET_TIMEOUT_MS = 15000;
+    private static final int MAX_KEEPALIVE_REQUESTS = 500;
     private static final long ROOM_TIMEOUT_MS = 30_000L;
     private static final long GUEST_STALE_MS = 10_000L;
     private static final long HOST_ALIVE_MS = 12_000L;
@@ -68,7 +68,7 @@ public class LocalCoopServer {
     private static final Pattern IPV4_PATTERN = Pattern.compile("^(?:[0-9]{1,3}\\.){3}[0-9]{1,3}$");
     private static final String NTFY_BASE_V2 = "https://ntfy.sh/hrumnorka-p2p-v2-";
     private static final String NTFY_LAN_DIR_BASE = "https://ntfy.sh/hrumnorka-lan-v1-";
-    private static final String USER_AGENT = "HrumNorka/1.5";
+    private static final String USER_AGENT = "HrumNorka/1.6";
 
     private final AssetManager assetManager;
     private final int port;
@@ -91,13 +91,15 @@ public class LocalCoopServer {
         final String playerId;
         String name;
         String skinId;
+        String clientId;
         String inputJson;
         long lastSeen;
 
-        GuestSlot(String playerId, String name, String skinId, long now) {
+        GuestSlot(String playerId, String name, String skinId, String clientId, long now) {
             this.playerId = playerId;
             this.name = name;
             this.skinId = skinId != null ? skinId : "";
+            this.clientId = clientId != null ? clientId : "";
             this.inputJson = "null";
             this.lastSeen = now;
         }
@@ -1400,6 +1402,7 @@ public class LocalCoopServer {
 
             String rawGuestName = unquoteRaw(fields.get("guestName"), "");
             String skinId = unquoteRaw(fields.get("skinId"), "").trim();
+            String clientId = unquoteRaw(fields.get("clientId"), "").trim();
 
             String slotId = null;
             String hostName;
@@ -1408,18 +1411,39 @@ public class LocalCoopServer {
 
             synchronized (rm) {
                 pruneStaleGuests(rm, now);
-                for (String candidateSlot : GUEST_SLOTS) {
-                    if (!rm.guests.containsKey(candidateSlot)) {
-                        slotId = candidateSlot;
-                        break;
+                GuestSlot existingSlot = null;
+                if (!clientId.isEmpty()) {
+                    for (GuestSlot candidate : rm.guests.values()) {
+                        if (clientId.equals(candidate.clientId)) {
+                            existingSlot = candidate;
+                            break;
+                        }
                     }
                 }
-                if (slotId == null) {
-                    sendJson(out, 409, "Conflict", "{\"ok\":false,\"error\":\"Комната уже заполнена (4/4)\"}", keepAlive);
-                    return;
+                if (existingSlot != null) {
+                    slotId = existingSlot.playerId;
+                    existingSlot.lastSeen = now;
+                    existingSlot.name = normalizeGuestName(rawGuestName, slotId);
+                    if (!skinId.isEmpty()) {
+                        existingSlot.skinId = skinId;
+                    }
+                    if (existingSlot.inputJson == null) {
+                        existingSlot.inputJson = "null";
+                    }
+                } else {
+                    for (String candidateSlot : GUEST_SLOTS) {
+                        if (!rm.guests.containsKey(candidateSlot)) {
+                            slotId = candidateSlot;
+                            break;
+                        }
+                    }
+                    if (slotId == null) {
+                        sendJson(out, 409, "Conflict", "{\"ok\":false,\"error\":\"Комната уже заполнена (4/4)\"}", keepAlive);
+                        return;
+                    }
+                    String finalName = normalizeGuestName(rawGuestName, slotId);
+                    rm.guests.put(slotId, new GuestSlot(slotId, finalName, skinId, clientId, now));
                 }
-                String finalName = normalizeGuestName(rawGuestName, slotId);
-                rm.guests.put(slotId, new GuestSlot(slotId, finalName, skinId, now));
                 hostName = rm.hostName;
                 playersCount = 1 + rm.guests.size();
                 started = rm.started;
@@ -1526,6 +1550,7 @@ public class LocalCoopServer {
             }
             String rawGuestName = unquoteRaw(fields.get("guestName"), "");
             String skinId = unquoteRaw(fields.get("skinId"), "").trim();
+            String clientId = unquoteRaw(fields.get("clientId"), "").trim();
             String inputRaw = fields.get("input");
             int lastMapVersion = parseIntSafe(fields.get("lastMapVersion"), -1);
 
@@ -1538,10 +1563,31 @@ public class LocalCoopServer {
 
             synchronized (rm) {
                 pruneStaleGuests(rm, now);
-                GuestSlot slot = rm.guests.get(playerId);
-                if (slot == null && rm.guests.size() < (MAX_PLAYERS - 1)) {
-                    slot = new GuestSlot(playerId, normalizeGuestName(rawGuestName, playerId), skinId, now);
-                    rm.guests.put(playerId, slot);
+                GuestSlot slot = null;
+                if (!clientId.isEmpty()) {
+                    for (GuestSlot candidate : rm.guests.values()) {
+                        if (clientId.equals(candidate.clientId)) {
+                            slot = candidate;
+                            playerId = candidate.playerId;
+                            break;
+                        }
+                    }
+                }
+                if (slot == null) {
+                    GuestSlot byPid = rm.guests.get(playerId);
+                    if (byPid != null) {
+                        if (byPid.clientId == null || byPid.clientId.isEmpty()) {
+                            if (!clientId.isEmpty()) {
+                                byPid.clientId = clientId;
+                            }
+                            slot = byPid;
+                        } else if (clientId.isEmpty() || clientId.equals(byPid.clientId)) {
+                            slot = byPid;
+                        }
+                    } else if (rm.guests.size() < (MAX_PLAYERS - 1)) {
+                        slot = new GuestSlot(playerId, normalizeGuestName(rawGuestName, playerId), skinId, clientId, now);
+                        rm.guests.put(playerId, slot);
+                    }
                 }
                 if (slot != null) {
                     slot.lastSeen = now;
@@ -1590,6 +1636,7 @@ public class LocalCoopServer {
             String code = unquoteRaw(fields.get("code"), "").trim();
             String role = unquoteRaw(fields.get("role"), "").trim();
             String playerId = unquoteRaw(fields.get("playerId"), "").trim();
+            String clientId = unquoteRaw(fields.get("clientId"), "").trim();
             Room rm = rooms.get(code);
             if (rm != null) {
                 if ("host".equals(role)) {
@@ -1597,8 +1644,23 @@ public class LocalCoopServer {
                 } else {
                     synchronized (rm) {
                         if (!playerId.isEmpty()) {
-                            rm.guests.remove(playerId);
-                        } else if (!rm.guests.isEmpty()) {
+                            GuestSlot target = rm.guests.get(playerId);
+                            if (target != null
+                                    && (target.clientId == null || target.clientId.isEmpty()
+                                        || clientId.isEmpty() || clientId.equals(target.clientId))) {
+                                rm.guests.remove(playerId);
+                            }
+                        }
+                        if (!clientId.isEmpty()) {
+                            Iterator<Map.Entry<String, GuestSlot>> it = rm.guests.entrySet().iterator();
+                            while (it.hasNext()) {
+                                Map.Entry<String, GuestSlot> entry = it.next();
+                                GuestSlot s = entry.getValue();
+                                if (s != null && clientId.equals(s.clientId)) {
+                                    it.remove();
+                                }
+                            }
+                        } else if (playerId.isEmpty() && !rm.guests.isEmpty()) {
                             Iterator<String> it = rm.guests.keySet().iterator();
                             if (it.hasNext()) {
                                 it.next();
@@ -1803,7 +1865,7 @@ public class LocalCoopServer {
         sb.append("Content-Length: ").append(body.length).append("\r\n");
         if (keepAlive) {
             sb.append("Connection: keep-alive\r\n");
-            sb.append("Keep-Alive: timeout=4, max=200\r\n\r\n");
+            sb.append("Keep-Alive: timeout=15, max=500\r\n\r\n");
         } else {
             sb.append("Connection: close\r\n\r\n");
         }
