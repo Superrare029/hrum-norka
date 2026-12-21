@@ -3147,8 +3147,8 @@ body.touch-active .hud-editor-panel {
       <!-- Онлайн Wi-Fi / P2P Кооп-лобби -->
       <section id="screen-coop" class="overlay-screen hidden">
         <div class="modal-card coop-card">
-          <p class="eyebrow">Совместный бесконечный режим (2 хомячка)</p>
-          <h2 class="end-title coop-title">ОНЛАЙН КООП (2 ИГРОКА)</h2>
+          <p class="eyebrow">Совместный бесконечный режим (до 4 хомячков)</p>
+          <h2 class="end-title coop-title">ОНЛАЙН КООП (ДО 4 ИГРОКОВ)</h2>
 
           <!-- Вкладки режима подключения -->
           <div class="coop-tabs" role="tablist">
@@ -3482,7 +3482,7 @@ body.touch-active .hud-editor-panel {
 
             <button id="btn-open-coop" class="primary-btn coop-mode-btn mode-btn" type="button">
               <span>ОНЛАЙН КООП</span>
-              <small>Wi-Fi на 2 игрока</small>
+              <small>Wi-Fi до 4 игроков</small>
             </button>
           </div>
 
@@ -10528,6 +10528,9 @@ body.touch-active .hud-editor-panel {
   }
 
   function getAliveHamsters(state) {
+    if (typeof HRUM.getAliveHamsters === 'function') {
+      return HRUM.getAliveHamsters(state);
+    }
     const list = [];
     if (state.hamster && !state.hamster.downed) list.push(state.hamster);
     if (state.partnerHamster && !state.partnerHamster.downed) list.push(state.partnerHamster);
@@ -11720,7 +11723,11 @@ body.touch-active .hud-editor-panel {
           state.endless.killedInWave = (state.endless.killedInWave || 0) + 1;
         }
 
-        for (const h of [state.hamster, state.partnerHamster]) {
+        const allHamsters =
+          typeof HRUM.getAllHamsters === 'function'
+            ? HRUM.getAllHamsters(state)
+            : [state.hamster, state.partnerHamster];
+        for (const h of allHamsters) {
           if (!h) continue;
           if (h.downed) {
             h.downed = false;
@@ -13031,6 +13038,25 @@ body.touch-active .hud-editor-panel {
     return distSq(x, y, cx, cy) <= r * r;
   }
 
+  const DEFAULT_COOP_SKIN_BY_SLOT = {
+    p1: 'classic',
+    p2: 'frost',
+    p3: 'toxic',
+    p4: 'golden',
+  };
+  const DEFAULT_PLAYER_NAME_BY_SLOT = {
+    p1: 'Хост',
+    p2: 'Игрок 2',
+    p3: 'Игрок 3',
+    p4: 'Игрок 4',
+  };
+  const COOP_SLOT_ORDER = ['p2', 'p3', 'p4'];
+  const COOP_PARTICLE_COLOR_BY_SLOT = {
+    p2: '#7dd3fc',
+    p3: '#a3e635',
+    p4: '#fde047',
+  };
+
   function createDefaultCoopState() {
     return {
       enabled: false,
@@ -13039,28 +13065,66 @@ body.touch-active .hud-editor-panel {
       localPlayerId: 'p1',
       partnerConnected: false,
       partnerName: '',
+      guests: [],
       guestInput: null,
+      guestInputs: {},
+      playersCount: 1,
+      maxPlayers: 4,
       mapVersion: 0,
       sfxQueue: [],
     };
   }
 
-  function getLocalHamster(state) {
-    if (state.coop?.enabled && state.coop.role === 'guest' && state.partnerHamster) {
-      return state.partnerHamster;
+  function getAllHamsters(state) {
+    const list = [];
+    if (state?.hamster) list.push(state.hamster);
+    if (Array.isArray(state?.coopHamsters)) {
+      for (const h of state.coopHamsters) {
+        if (h && h !== state.hamster) list.push(h);
+      }
+    } else if (state?.partnerHamster && state.partnerHamster !== state.hamster) {
+      list.push(state.partnerHamster);
     }
-    return state.hamster;
+    return list;
+  }
+
+  function syncPartnerAlias(state) {
+    if (!state) return;
+    if (!Array.isArray(state.coopHamsters)) {
+      state.coopHamsters = [];
+    }
+    state.partnerHamster = state.coopHamsters[0] || null;
+  }
+
+  function getHamsterSpeed(hamster) {
+    if (!hamster) return HAMSTER_BASE_SPEED;
+    const mult = getBuffMultiplier(hamster);
+    return (hamster.baseSpeed || HAMSTER_BASE_SPEED) * mult.speed;
+  }
+
+  function getLocalHamster(state) {
+    if (state?.coop?.enabled && state.coop.role === 'guest') {
+      const localId = state.coop.localPlayerId || 'p2';
+      const all = getAllHamsters(state);
+      const found = all.find((h) => h.playerId === localId);
+      if (found) return found;
+      if (state.partnerHamster) return state.partnerHamster;
+    }
+    return state?.hamster || null;
   }
 
   function getRemoteHamster(state) {
-    if (!state.coop?.enabled) return null;
-    return state.coop.role === 'guest' ? state.hamster : state.partnerHamster;
+    if (!state?.coop?.enabled) return null;
+    if (state.coop.role === 'guest') return state.hamster;
+    return state.coopHamsters?.[0] || state.partnerHamster || null;
   }
 
   function getAliveHamsters(state) {
+    const all = getAllHamsters(state);
     const list = [];
-    if (state.hamster && !state.hamster.downed) list.push(state.hamster);
-    if (state.partnerHamster && !state.partnerHamster.downed) list.push(state.partnerHamster);
+    for (const h of all) {
+      if (!h.downed) list.push(h);
+    }
     return list;
   }
 
@@ -13068,9 +13132,17 @@ body.touch-active .hud-editor-panel {
     const candidates = getAliveHamsters(state);
     if (candidates.length === 0) return state.hamster;
     if (candidates.length === 1) return candidates[0];
-    const d0 = distSq(x, y, candidates[0].x, candidates[0].y);
-    const d1 = distSq(x, y, candidates[1].x, candidates[1].y);
-    return d1 < d0 ? candidates[1] : candidates[0];
+    let best = candidates[0];
+    let bestD = distSq(x, y, best.x, best.y);
+    for (let i = 1; i < candidates.length; i++) {
+      const c = candidates[i];
+      const d = distSq(x, y, c.x, c.y);
+      if (d < bestD) {
+        bestD = d;
+        best = c;
+      }
+    }
+    return best;
   }
 
   function pushCoopSfx(state, name) {
@@ -13360,7 +13432,7 @@ body.touch-active .hud-editor-panel {
     );
 
     if (hamster.hp <= 0) {
-      if (state.coop?.enabled && state.partnerHamster) {
+      if (state.coop?.enabled && getAllHamsters(state).length > 1) {
         hamster.hp = 0;
         hamster.downed = true;
         hamster.reviveProgress = 0;
@@ -13377,7 +13449,7 @@ body.touch-active .hud-editor-panel {
           1.2,
           1.3
         );
-        if (state.hamster.downed && state.partnerHamster.downed) {
+        if (getAliveHamsters(state).length === 0) {
           state.screen = 'gameover';
           if (state.mode === 'endless' && state.endless) {
             state.endless.bestWave = Math.max(state.endless.bestWave, state.endless.wave);
@@ -13438,25 +13510,30 @@ body.touch-active .hud-editor-panel {
   function refreshEquippedSkin(state) {
     if (!state) return 'classic';
     const equipped = HRUM.SKINS?.getEquippedSkinId?.() || 'classic';
-    if (state.hamster && (!state.coop?.enabled || state.coop.role !== 'guest')) {
-      state.hamster.skinId = equipped;
-    } else if (state.coop?.enabled && state.coop.role === 'guest' && state.partnerHamster) {
-      state.partnerHamster.skinId = equipped;
+    const local = getLocalHamster(state);
+    if (local) {
+      local.skinId = equipped;
     } else if (state.hamster) {
       state.hamster.skinId = equipped;
     }
     return equipped;
   }
 
-  function createHamster(x, y, playerId = 'p1', skinId) {
+  function createHamster(x, y, playerId = 'p1', skinId, name) {
+    const slotId = typeof playerId === 'string' && playerId ? playerId : 'p1';
     const resolvedSkinId =
       typeof skinId === 'string' && skinId.length > 0
         ? skinId
-        : playerId === 'p2'
-          ? 'frost'
-          : HRUM.SKINS?.getEquippedSkinId?.() || 'classic';
+        : slotId === 'p1'
+          ? HRUM.SKINS?.getEquippedSkinId?.() || 'classic'
+          : DEFAULT_COOP_SKIN_BY_SLOT[slotId] || 'frost';
+    const resolvedName =
+      typeof name === 'string' && name.trim().length > 0
+        ? name.trim()
+        : DEFAULT_PLAYER_NAME_BY_SLOT[slotId] || 'Игрок';
     return {
-      playerId,
+      playerId: slotId,
+      name: resolvedName,
       skinId: resolvedSkinId,
       x,
       y,
@@ -13680,6 +13757,7 @@ body.touch-active .hud-editor-panel {
       levelConfig,
       map,
       hamster,
+      coopHamsters: [],
       partnerHamster: null,
       coop: createDefaultCoopState(),
       rats,
@@ -13833,6 +13911,7 @@ body.touch-active .hud-editor-panel {
     state.paused = false;
     state.mode = 'campaign';
     state.coop = createDefaultCoopState();
+    state.coopHamsters = [];
     state.partnerHamster = null;
     state.score = 0;
     state.totalGrainsCollected = 0;
@@ -13848,6 +13927,7 @@ body.touch-active .hud-editor-panel {
     state.screen = 'title';
     state.mode = 'campaign';
     state.coop = createDefaultCoopState();
+    state.coopHamsters = [];
     state.partnerHamster = null;
     state.boss = null;
     state.mole = null;
@@ -13861,30 +13941,59 @@ body.touch-active .hud-editor-panel {
     state.bannerTimer = 0;
   }
 
-  function spawnPartnerHamster(state) {
-    // Place P2 partner +64px right of P1 (or nearest walkable tile around P1)
-    let px = state.hamster.x + 64;
-    let py = state.hamster.y;
-    if (
-      !isWalkableWorld(state.map, px, py) ||
-      HRUM.circleCollidesMap(state.map, px, py, HAMSTER_RADIUS + 2)
-    ) {
-      const angles = [0, Math.PI, Math.PI * 0.5, -Math.PI * 0.5, 0.78, -0.78, 2.35, -2.35];
-      for (const ang of angles) {
-        const cx = state.hamster.x + Math.cos(ang) * 64;
-        const cy = state.hamster.y + Math.sin(ang) * 64;
-        if (
-          isWalkableWorld(state.map, cx, cy) &&
-          !HRUM.circleCollidesMap(state.map, cx, cy, HAMSTER_RADIUS + 2)
-        ) {
-          px = cx;
-          py = cy;
-          break;
-        }
+  function normalizeGuestSpec(raw, fallbackIndex) {
+    if (typeof raw === 'string') {
+      const slot = COOP_SLOT_ORDER[fallbackIndex] || `p${fallbackIndex + 2}`;
+      return {
+        playerId: slot,
+        name: raw.trim() || DEFAULT_PLAYER_NAME_BY_SLOT[slot] || `Игрок ${fallbackIndex + 2}`,
+        skinId: '',
+      };
+    }
+    const slot =
+      typeof raw?.playerId === 'string' && raw.playerId.trim() && raw.playerId !== 'p1'
+        ? raw.playerId.trim()
+        : COOP_SLOT_ORDER[fallbackIndex] || `p${fallbackIndex + 2}`;
+    const name =
+      typeof raw?.name === 'string' && raw.name.trim()
+        ? raw.name.trim()
+        : DEFAULT_PLAYER_NAME_BY_SLOT[slot] || `Игрок ${fallbackIndex + 2}`;
+    const skinId = isValidSkinId(raw?.skinId) ? raw.skinId : '';
+    return { playerId: slot, name, skinId };
+  }
+
+  function spawnCoopHamster(state, playerId = 'p2', name = '', skinId = '', slotIndex = 0) {
+    const slotId = typeof playerId === 'string' && playerId && playerId !== 'p1' ? playerId : 'p2';
+    const fanAngles = [0, 2.094, -2.094, Math.PI, Math.PI * 0.5, -Math.PI * 0.5, 0.78, -0.78];
+    const startIdx = Math.max(0, COOP_SLOT_ORDER.indexOf(slotId));
+    const preferredOrder = [];
+    for (let i = 0; i < fanAngles.length; i++) {
+      preferredOrder.push(fanAngles[(startIdx + i) % fanAngles.length]);
+    }
+    if (slotIndex > 0 && COOP_SLOT_ORDER.indexOf(slotId) === -1) {
+      preferredOrder.unshift(fanAngles[slotIndex % fanAngles.length]);
+    }
+
+    let px = state.hamster.x + Math.cos(preferredOrder[0]) * 64;
+    let py = state.hamster.y + Math.sin(preferredOrder[0]) * 64;
+    for (const ang of preferredOrder) {
+      const cx = state.hamster.x + Math.cos(ang) * 64;
+      const cy = state.hamster.y + Math.sin(ang) * 64;
+      if (
+        state.map &&
+        isWalkableWorld(state.map, cx, cy) &&
+        !HRUM.circleCollidesMap(state.map, cx, cy, HAMSTER_RADIUS + 2)
+      ) {
+        px = cx;
+        py = cy;
+        break;
       }
     }
 
-    const partner = createHamster(px, py, 'p2');
+    const resolvedSkin = isValidSkinId(skinId)
+      ? skinId
+      : DEFAULT_COOP_SKIN_BY_SLOT[slotId] || 'frost';
+    const partner = createHamster(px, py, slotId, resolvedSkin, name);
     for (let i = 0; i < 6; i++) {
       partner.cheekAmmoKinds.push(NORMAL_GRAINS[i % NORMAL_GRAINS.length]);
     }
@@ -13893,9 +14002,30 @@ body.touch-active .hud-editor-panel {
     partner.cheekVisual = partner.cheeksFullness;
     partner.downed = false;
     partner.reviveProgress = 0;
-    state.partnerHamster = partner;
-    HRUM.revealAround(state.map, partner.x, partner.y, 18);
+
+    if (!Array.isArray(state.coopHamsters)) {
+      state.coopHamsters = [];
+    }
+    const existingIdx = state.coopHamsters.findIndex((h) => h && h.playerId === slotId);
+    if (existingIdx >= 0) {
+      state.coopHamsters[existingIdx] = partner;
+    } else {
+      state.coopHamsters.push(partner);
+    }
+    state.coopHamsters.sort((a, b) => {
+      const ia = COOP_SLOT_ORDER.indexOf(a.playerId);
+      const ib = COOP_SLOT_ORDER.indexOf(b.playerId);
+      return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib);
+    });
+    syncPartnerAlias(state);
+    if (state.map) {
+      HRUM.revealAround(state.map, partner.x, partner.y, 18);
+    }
     return partner;
+  }
+
+  function spawnPartnerHamster(state) {
+    return spawnCoopHamster(state, 'p2', state.coop?.partnerName || 'Игрок 2', '', 0);
   }
 
   function startCoopEndlessHost(
@@ -13903,28 +14033,64 @@ body.touch-active .hud-editor-panel {
     sfx,
     roomCode = '',
     partnerName = '',
-    partnerConnected = false
+    partnerConnected = false,
+    initialGuests = []
   ) {
     const prevVersion = state.coop?.mapVersion || 0;
-    const isConnected = Boolean(partnerConnected);
     startEndlessGame(state, sfx);
     state.paused = false;
+    if (state.hamster) {
+      state.hamster.playerId = 'p1';
+      state.hamster.name = 'Хост';
+    }
+
+    const guestsList = [];
+    const seenIds = new Set(['p1']);
+    if (Array.isArray(initialGuests) && initialGuests.length > 0) {
+      for (let i = 0; i < initialGuests.length && guestsList.length < 3; i++) {
+        const g = normalizeGuestSpec(initialGuests[i], guestsList.length);
+        if (seenIds.has(g.playerId)) continue;
+        seenIds.add(g.playerId);
+        guestsList.push(g);
+      }
+    } else if (partnerConnected) {
+      guestsList.push({
+        playerId: 'p2',
+        name: String(partnerName || 'Игрок 2'),
+        skinId: '',
+      });
+    }
+
+    state.coopHamsters = [];
+    state.partnerHamster = null;
     state.coop = {
       enabled: true,
       role: 'host',
       roomCode: String(roomCode || ''),
       localPlayerId: 'p1',
-      partnerConnected: isConnected,
-      partnerName: isConnected ? String(partnerName || 'Друг') : '',
+      partnerConnected: guestsList.length > 0,
+      partnerName: guestsList[0]?.name || '',
+      guests: guestsList.map((g) => ({ ...g })),
       guestInput: null,
+      guestInputs: {},
+      playersCount: 1 + guestsList.length,
+      maxPlayers: 4,
       mapVersion: prevVersion + 1,
       sfxQueue: [],
     };
 
-    if (isConnected) {
-      spawnPartnerHamster(state);
-    } else {
-      state.partnerHamster = null;
+    for (let i = 0; i < guestsList.length; i++) {
+      const g = guestsList[i];
+      spawnCoopHamster(state, g.playerId, g.name, g.skinId, i);
+    }
+    syncPartnerAlias(state);
+
+    // Rescale wave 1 queue if guests are already connected at match start
+    if (guestsList.length > 0 && state.endless) {
+      const nPlayers = getAllHamsters(state).length;
+      state.endless.spawnQueue = buildEndlessWaveQueue(state.endless.wave || 1, nPlayers);
+      state.endless.totalInWave =
+        state.endless.spawnQueue.length + (state.boss ? 1 : 0) + (state.mole ? 1 : 0);
     }
 
     pendingCameraSnap.add(state);
@@ -13932,8 +14098,18 @@ body.touch-active .hud-editor-panel {
     activeDebugSfx = sfx;
   }
 
-  function startCoopEndlessGuest(state, sfx, roomCode = '', partnerName = '') {
+  function startCoopEndlessGuest(
+    state,
+    sfx,
+    roomCode = '',
+    partnerName = '',
+    localPlayerId = 'p2'
+  ) {
     const config = HRUM.ENDLESS_CONFIG ?? HRUM.LEVELS[0];
+    const resolvedLocalId =
+      typeof localPlayerId === 'string' && localPlayerId.trim() && localPlayerId !== 'p1'
+        ? localPlayerId.trim()
+        : 'p2';
     state.paused = false;
     state.mode = 'endless';
     state.screen = 'playing';
@@ -13943,10 +14119,14 @@ body.touch-active .hud-editor-panel {
       enabled: true,
       role: 'guest',
       roomCode: String(roomCode || ''),
-      localPlayerId: 'p2',
+      localPlayerId: resolvedLocalId,
       partnerConnected: true,
       partnerName: String(partnerName || ''),
+      guests: [],
       guestInput: null,
+      guestInputs: {},
+      playersCount: 2,
+      maxPlayers: 4,
       mapVersion: 0,
       sfxQueue: [],
     };
@@ -13967,64 +14147,223 @@ body.touch-active .hud-editor-panel {
     state.lowHpIntensity = 0;
     state.heartbeatTimer = 0;
 
-    if (!state.partnerHamster) {
-      const baseX = state.hamster?.x ?? 400;
-      const baseY = state.hamster?.y ?? 400;
-      state.partnerHamster = createHamster(baseX + 64, baseY, 'p2');
-    }
+    const baseX = state.hamster?.x ?? 400;
+    const baseY = state.hamster?.y ?? 400;
+    const equippedLocalSkin =
+      HRUM.SKINS?.getEquippedSkinId?.() ||
+      DEFAULT_COOP_SKIN_BY_SLOT[resolvedLocalId] ||
+      'frost';
+    const localPlaceholder = createHamster(
+      baseX + 64,
+      baseY,
+      resolvedLocalId,
+      equippedLocalSkin
+    );
+    state.coopHamsters = [localPlaceholder];
+    syncPartnerAlias(state);
 
     pendingCameraSnap.add(state);
     activeDebugState = state;
     activeDebugSfx = sfx;
   }
 
-  function syncHamsterFromSnapshot(existing, snap, defaultPlayerId) {
+  function syncHamsterFromSnapshot(existing, snap, defaultPlayerId, isLocalGuestActor = false) {
     if (!snap) return existing;
-    const base = existing || createHamster(snap.x ?? 0, snap.y ?? 0, snap.playerId || defaultPlayerId);
+    const pid = snap.playerId || defaultPlayerId || 'p1';
+    const base =
+      existing ||
+      createHamster(
+        snap.x ?? 0,
+        snap.y ?? 0,
+        pid,
+        typeof snap.skinId === 'string' ? snap.skinId : undefined,
+        typeof snap.name === 'string' ? snap.name : undefined
+      );
 
     const sx = typeof snap.x === 'number' ? snap.x : base.x;
     const sy = typeof snap.y === 'number' ? snap.y : base.y;
+    const svx = typeof snap.vx === 'number' ? snap.vx : 0;
+    const svy = typeof snap.vy === 'number' ? snap.vy : 0;
+
+    base._netX = sx;
+    base._netY = sy;
+    base._netVx = svx;
+    base._netVy = svy;
+    base._netSnapAge = 0;
+
     const dist = Math.hypot(sx - base.x, sy - base.y);
     if (!existing || dist >= 180) {
       base.x = sx;
       base.y = sy;
-    } else {
-      base.x += (sx - base.x) * 0.45;
-      base.y += (sy - base.y) * 0.45;
     }
+    // Otherwise keep rendered (x, y) intact — updateCoopGuestVisuals smoothly interpolates / predicts at 60 FPS!
 
-    base.playerId = snap.playerId || defaultPlayerId;
+    base.playerId = pid;
+    if (typeof snap.name === 'string' && snap.name.trim().length > 0) {
+      base.name = snap.name.trim();
+    } else if (!base.name) {
+      base.name = DEFAULT_PLAYER_NAME_BY_SLOT[pid] || 'Игрок';
+    }
     if (typeof snap.skinId === 'string' && snap.skinId.length > 0) {
       base.skinId = snap.skinId;
     }
-    if (typeof snap.vx === 'number') base.vx = snap.vx;
-    if (typeof snap.vy === 'number') base.vy = snap.vy;
+    base.vx = svx;
+    base.vy = svy;
     if (typeof snap.hp === 'number') base.hp = snap.hp;
     if (typeof snap.maxHp === 'number') base.maxHp = snap.maxHp;
-    if (typeof snap.facingAngle === 'number') base.facingAngle = snap.facingAngle;
-    if (typeof snap.facingDir === 'string') base.facingDir = snap.facingDir;
-    if (typeof snap.animTime === 'number') base.animTime = snap.animTime;
-    if (typeof snap.isMoving === 'boolean') base.isMoving = snap.isMoving;
+    if (typeof snap.facingAngle === 'number') {
+      base._netFacingAngle = snap.facingAngle;
+      if (!existing) {
+        base.facingAngle = snap.facingAngle;
+      }
+    }
+    if (typeof snap.facingDir === 'string' && (!existing || !isLocalGuestActor)) {
+      base.facingDir = snap.facingDir;
+    }
+    if (!existing && typeof snap.animTime === 'number') {
+      base.animTime = snap.animTime;
+    }
+    if (typeof snap.isMoving === 'boolean' && !isLocalGuestActor) {
+      base.isMoving = snap.isMoving;
+    }
     if (Array.isArray(snap.buffs)) base.buffs = snap.buffs.map((b) => ({ ...b }));
     if (typeof snap.cheekAmmo === 'number') base.cheekAmmo = snap.cheekAmmo;
     if (typeof snap.cheekMaxAmmo === 'number') base.cheekMaxAmmo = snap.cheekMaxAmmo;
     if (Array.isArray(snap.cheekAmmoKinds)) base.cheekAmmoKinds = snap.cheekAmmoKinds.slice();
     if (typeof snap.cheeksFullness === 'number') base.cheeksFullness = snap.cheeksFullness;
-    if (typeof snap.cheekVisual === 'number') base.cheekVisual = snap.cheekVisual;
-    if (typeof snap.cheekInflatePulse === 'number') base.cheekInflatePulse = snap.cheekInflatePulse;
-    if (typeof snap.cheekDeflatePulse === 'number') base.cheekDeflatePulse = snap.cheekDeflatePulse;
-    if (typeof snap.shootRecoil === 'number') base.shootRecoil = snap.shootRecoil;
+    if (!existing && typeof snap.cheekVisual === 'number') base.cheekVisual = snap.cheekVisual;
+    if (typeof snap.cheekInflatePulse === 'number' && snap.cheekInflatePulse > (base.cheekInflatePulse || 0)) {
+      base.cheekInflatePulse = snap.cheekInflatePulse;
+    }
+    if (typeof snap.cheekDeflatePulse === 'number' && snap.cheekDeflatePulse > (base.cheekDeflatePulse || 0)) {
+      base.cheekDeflatePulse = snap.cheekDeflatePulse;
+    }
+    if (typeof snap.shootRecoil === 'number' && snap.shootRecoil > (base.shootRecoil || 0)) {
+      base.shootRecoil = snap.shootRecoil;
+    }
     if (typeof snap.stunTimer === 'number') base.stunTimer = snap.stunTimer;
     if (typeof snap.invulnTimer === 'number') base.invulnTimer = snap.invulnTimer;
-    if (typeof snap.hitFlash === 'number') base.hitFlash = snap.hitFlash;
+    if (typeof snap.hitFlash === 'number' && snap.hitFlash > (base.hitFlash || 0)) {
+      base.hitFlash = snap.hitFlash;
+    }
     if (typeof snap.dashTimer === 'number') base.dashTimer = snap.dashTimer;
-    if (typeof snap.attackTimer === 'number') base.attackTimer = snap.attackTimer;
+    if (typeof snap.attackTimer === 'number' && snap.attackTimer > (base.attackTimer || 0)) {
+      base.attackTimer = snap.attackTimer;
+    }
     if (typeof snap.downed === 'boolean') base.downed = snap.downed;
     if (typeof snap.reviveProgress === 'number') base.reviveProgress = snap.reviveProgress;
     if (typeof snap.hasCrown === 'boolean') base.hasCrown = snap.hasCrown;
     if (typeof snap.z === 'number') base.z = snap.z;
 
     return base;
+  }
+
+  function mergeSnapshotEntities(existingArr, snapArr, opts = {}) {
+    if (!Array.isArray(snapArr)) return existingArr || [];
+    const snapDist = opts.snapDist ?? 180;
+    const prevMap = new Map();
+    if (Array.isArray(existingArr)) {
+      for (const e of existingArr) {
+        if (e && e.id != null) {
+          prevMap.set(e.id, e);
+        }
+      }
+    }
+
+    const out = [];
+    for (let i = 0; i < snapArr.length; i++) {
+      const item = snapArr[i];
+      if (!item || typeof item !== 'object') continue;
+      const prev = item.id != null ? prevMap.get(item.id) : null;
+      const next = { ...item };
+
+      const sx = typeof item.x === 'number' ? item.x : prev?.x ?? 0;
+      const sy = typeof item.y === 'number' ? item.y : prev?.y ?? 0;
+      const svx = typeof item.vx === 'number' ? item.vx : prev?._netVx ?? 0;
+      const svy = typeof item.vy === 'number' ? item.vy : prev?._netVy ?? 0;
+
+      next._netX = sx;
+      next._netY = sy;
+      next._netVx = svx;
+      next._netVy = svy;
+      next._netSnapAge = 0;
+
+      if (prev && typeof prev.x === 'number' && typeof prev.y === 'number') {
+        const d = Math.hypot(sx - prev.x, sy - prev.y);
+        if (d < snapDist) {
+          next.x = prev.x;
+          next.y = prev.y;
+          if (opts.keepAnimTime && typeof prev.animTime === 'number') {
+            next.animTime = prev.animTime;
+          }
+          if (
+            opts.smoothAngle &&
+            typeof prev.facingAngle === 'number' &&
+            typeof item.facingAngle === 'number'
+          ) {
+            next._netFacingAngle = item.facingAngle;
+            next.facingAngle = prev.facingAngle;
+          }
+          if (
+            opts.keepZ &&
+            typeof prev.z === 'number' &&
+            typeof item.z === 'number' &&
+            Math.abs(item.z - prev.z) < 80
+          ) {
+            next._netZ = item.z;
+            next.z = prev.z;
+          }
+        }
+      }
+
+      if (typeof next.facingAngle === 'number' && next._netFacingAngle == null) {
+        next._netFacingAngle = next.facingAngle;
+      }
+
+      out.push(next);
+    }
+    return out;
+  }
+
+  function mergeSnapshotSingleton(existing, snap, opts = {}) {
+    if (!snap) return null;
+    const snapDist = opts.snapDist ?? 180;
+    const next = { ...snap };
+    const sx = typeof snap.x === 'number' ? snap.x : existing?.x ?? 0;
+    const sy = typeof snap.y === 'number' ? snap.y : existing?.y ?? 0;
+    const svx = typeof snap.vx === 'number' ? snap.vx : existing?._netVx ?? 0;
+    const svy = typeof snap.vy === 'number' ? snap.vy : existing?._netVy ?? 0;
+
+    next._netX = sx;
+    next._netY = sy;
+    next._netVx = svx;
+    next._netVy = svy;
+    next._netSnapAge = 0;
+
+    if (existing && typeof existing.x === 'number' && typeof existing.y === 'number') {
+      const d = Math.hypot(sx - existing.x, sy - existing.y);
+      if (d < snapDist) {
+        next.x = existing.x;
+        next.y = existing.y;
+        if (opts.keepAnimTime && typeof existing.animTime === 'number') {
+          next.animTime = existing.animTime;
+        }
+        if (
+          opts.smoothAngle &&
+          typeof existing.facingAngle === 'number' &&
+          typeof snap.facingAngle === 'number'
+        ) {
+          next._netFacingAngle = snap.facingAngle;
+          next.facingAngle = existing.facingAngle;
+        }
+      }
+    }
+
+    if (typeof next.facingAngle === 'number' && next._netFacingAngle == null) {
+      next._netFacingAngle = next.facingAngle;
+    }
+
+    return next;
   }
 
   function applyCoopSnapshot(state, payload, sfx) {
@@ -14034,7 +14373,8 @@ body.touch-active .hud-editor-panel {
     // Rebuild map if mapData is included
     if (payload.mapData || snap.mapData) {
       const md = payload.mapData || snap.mapData;
-      const incomingVersion = payload.mapVersion ?? snap.mapVersion ?? (state.coop?.mapVersion || 0) + 1;
+      const incomingVersion =
+        payload.mapVersion ?? snap.mapVersion ?? (state.coop?.mapVersion || 0) + 1;
       if (!state.map || incomingVersion !== state.coop?.mapVersion || md.tiles) {
         const w = md.width;
         const h = md.height;
@@ -14057,34 +14397,145 @@ body.touch-active .hud-editor-panel {
       }
     }
 
-    const p1Snap = snap.p1 || snap.hamster;
-    if (p1Snap) {
-      state.hamster = syncHamsterFromSnapshot(state.hamster, p1Snap, 'p1');
-    }
-    const p2Snap = snap.p2 || snap.partnerHamster;
-    if (p2Snap) {
-      state.partnerHamster = syncHamsterFromSnapshot(
-        state.partnerHamster,
-        p2Snap,
-        'p2'
-      );
+    const isGuestRole = state.coop?.enabled && state.coop.role === 'guest';
+    const localPid = state.coop?.localPlayerId || (isGuestRole ? 'p2' : 'p1');
+
+    if (Array.isArray(snap.players) && snap.players.length > 0) {
+      const existingById = new Map();
+      for (const h of getAllHamsters(state)) {
+        if (h && h.playerId) existingById.set(h.playerId, h);
+      }
+
+      const p1Snap =
+        snap.players.find((p) => p && p.playerId === 'p1') || snap.players[0];
+      if (p1Snap) {
+        state.hamster = syncHamsterFromSnapshot(
+          existingById.get('p1') || state.hamster,
+          p1Snap,
+          'p1',
+          isGuestRole && localPid === 'p1'
+        );
+      }
+
+      const nextCoop = [];
+      for (let i = 0; i < snap.players.length; i++) {
+        const pSnap = snap.players[i];
+        if (!pSnap || pSnap === p1Snap || pSnap.playerId === 'p1') continue;
+        const pid = pSnap.playerId || COOP_SLOT_ORDER[nextCoop.length] || `p${nextCoop.length + 2}`;
+        const synced = syncHamsterFromSnapshot(
+          existingById.get(pid) || null,
+          pSnap,
+          pid,
+          isGuestRole && localPid === pid
+        );
+        if (synced) nextCoop.push(synced);
+      }
+      state.coopHamsters = nextCoop;
+      syncPartnerAlias(state);
+      if (state.coop) {
+        state.coop.playersCount = 1 + nextCoop.length;
+      }
+    } else {
+      const p1Snap = snap.p1 || snap.hamster;
+      if (p1Snap) {
+        state.hamster = syncHamsterFromSnapshot(
+          state.hamster,
+          p1Snap,
+          'p1',
+          isGuestRole && localPid === 'p1'
+        );
+      }
+      const p2Snap = snap.p2 || snap.partnerHamster;
+      if (p2Snap) {
+        const prevP2 =
+          (state.coopHamsters || []).find((h) => h && h.playerId === (p2Snap.playerId || 'p2')) ||
+          state.partnerHamster;
+        const syncedP2 = syncHamsterFromSnapshot(
+          prevP2,
+          p2Snap,
+          p2Snap.playerId || 'p2',
+          isGuestRole && localPid === (p2Snap.playerId || 'p2')
+        );
+        state.coopHamsters = syncedP2 ? [syncedP2] : [];
+        syncPartnerAlias(state);
+        if (state.coop) {
+          state.coop.playersCount = 1 + state.coopHamsters.length;
+        }
+      } else if ('p2' in snap || 'partnerHamster' in snap) {
+        state.coopHamsters = [];
+        syncPartnerAlias(state);
+        if (state.coop) {
+          state.coop.playersCount = 1;
+        }
+      }
     }
 
-    if (Array.isArray(snap.rats)) state.rats = snap.rats;
-    if ('boss' in snap) state.boss = snap.boss;
-    if ('mole' in snap) state.mole = snap.mole;
+    if (Array.isArray(snap.rats)) {
+      state.rats = mergeSnapshotEntities(state.rats, snap.rats, {
+        snapDist: 180,
+        keepAnimTime: true,
+        smoothAngle: true,
+      });
+    }
+    if ('boss' in snap) {
+      state.boss = mergeSnapshotSingleton(state.boss, snap.boss, {
+        snapDist: 180,
+        keepAnimTime: true,
+        smoothAngle: true,
+      });
+    }
+    if ('mole' in snap) {
+      state.mole = mergeSnapshotSingleton(state.mole, snap.mole, {
+        snapDist: 180,
+        keepAnimTime: true,
+        smoothAngle: true,
+      });
+    }
     if (Array.isArray(snap.grains)) state.grains = snap.grains;
-    if (Array.isArray(snap.slashes)) state.slashes = snap.slashes;
-    if (Array.isArray(snap.hamsterShots)) state.hamsterShots = snap.hamsterShots;
-    if (Array.isArray(snap.enemySeedShots)) state.enemySeedShots = snap.enemySeedShots;
-    if (Array.isArray(snap.dirtProjectiles)) state.dirtProjectiles = snap.dirtProjectiles;
-    if (Array.isArray(snap.fallingRocks)) state.fallingRocks = snap.fallingRocks;
-    if (Array.isArray(snap.earthSpikes)) state.earthSpikes = snap.earthSpikes;
-    if (Array.isArray(snap.toxicClouds)) state.toxicClouds = snap.toxicClouds;
-    if (Array.isArray(snap.healPulses)) state.healPulses = snap.healPulses;
-    if (Array.isArray(snap.shockwaves)) state.shockwaves = snap.shockwaves;
-    if (Array.isArray(snap.bossClaws)) state.bossClaws = snap.bossClaws;
-    if (Array.isArray(snap.burrowHoles)) state.burrowHoles = snap.burrowHoles;
+    if (Array.isArray(snap.slashes)) state.slashes = snap.slashes.map((s) => ({ ...s }));
+    if (Array.isArray(snap.hamsterShots)) {
+      state.hamsterShots = mergeSnapshotEntities(state.hamsterShots, snap.hamsterShots, {
+        snapDist: 160,
+      });
+    }
+    if (Array.isArray(snap.enemySeedShots)) {
+      state.enemySeedShots = mergeSnapshotEntities(state.enemySeedShots, snap.enemySeedShots, {
+        snapDist: 160,
+      });
+    }
+    if (Array.isArray(snap.dirtProjectiles)) {
+      state.dirtProjectiles = mergeSnapshotEntities(
+        state.dirtProjectiles,
+        snap.dirtProjectiles,
+        { snapDist: 180, keepZ: true }
+      );
+    }
+    if (Array.isArray(snap.fallingRocks)) {
+      state.fallingRocks = mergeSnapshotEntities(state.fallingRocks, snap.fallingRocks, {
+        snapDist: 180,
+        keepZ: true,
+      });
+    }
+    if (Array.isArray(snap.earthSpikes)) {
+      state.earthSpikes = mergeSnapshotEntities(state.earthSpikes, snap.earthSpikes, {
+        snapDist: 160,
+      });
+    }
+    if (Array.isArray(snap.toxicClouds)) {
+      state.toxicClouds = snap.toxicClouds.map((c) => ({ ...c }));
+    }
+    if (Array.isArray(snap.healPulses)) {
+      state.healPulses = snap.healPulses.map((p) => ({ ...p }));
+    }
+    if (Array.isArray(snap.shockwaves)) {
+      state.shockwaves = snap.shockwaves.map((sw) => ({ ...sw }));
+    }
+    if (Array.isArray(snap.bossClaws)) {
+      state.bossClaws = snap.bossClaws.map((bc) => ({ ...bc }));
+    }
+    if (Array.isArray(snap.burrowHoles)) {
+      state.burrowHoles = snap.burrowHoles.map((bh) => ({ ...bh }));
+    }
 
     if (snap.endless) {
       state.endless = { ...(state.endless || {}), ...snap.endless };
@@ -14108,24 +14559,29 @@ body.touch-active .hud-editor-panel {
   }
 
   function updateCoopRevive(state, dt, sfx) {
-    if (!state.coop?.enabled || state.coop.role !== 'host' || !state.partnerHamster) {
+    if (!state.coop?.enabled || state.coop.role !== 'host') {
       return;
     }
-    const pairs = [
-      [state.hamster, state.partnerHamster],
-      [state.partnerHamster, state.hamster],
-    ];
+    const all = getAllHamsters(state);
+    if (all.length < 2) return;
 
-    for (const [downedActor, helper] of pairs) {
-      if (!downedActor || !helper) continue;
+    for (const downedActor of all) {
+      if (!downedActor) continue;
       if (!downedActor.downed) {
         downedActor.reviveProgress = 0;
         continue;
       }
-      if (helper.downed) continue;
 
-      const dSq = distSq(downedActor.x, downedActor.y, helper.x, helper.y);
-      if (dSq < 68 * 68) {
+      let hasNearbyHelper = false;
+      for (const helper of all) {
+        if (!helper || helper === downedActor || helper.downed) continue;
+        if (distSq(downedActor.x, downedActor.y, helper.x, helper.y) < 68 * 68) {
+          hasNearbyHelper = true;
+          break;
+        }
+      }
+
+      if (hasNearbyHelper) {
         downedActor.reviveProgress = Math.min(
           1,
           (downedActor.reviveProgress || 0) + dt / 2.0
@@ -14205,7 +14661,8 @@ body.touch-active .hud-editor-panel {
 
   function spawnEndlessGrains(state, normalCount, buffCount) {
     const activeGrains = state.grains.filter((g) => !g.collected);
-    const maxAllowed = 38;
+    const n = Math.max(1, getAllHamsters(state).length);
+    const maxAllowed = 38 + (n - 1) * 8;
     let remainingSlots = Math.max(0, maxAllowed - activeGrains.length);
 
     for (let i = 0; i < buffCount && remainingSlots > 0; i++) {
@@ -14223,7 +14680,7 @@ body.touch-active .hud-editor-panel {
     }
   }
 
-  function buildEndlessWaveQueue(wave) {
+  function buildEndlessWaveQueue(wave, playerCount = 1) {
     const pool = ['hunter', 'scout'];
     if (wave >= 2) pool.push('bomber');
     if (wave >= 3) pool.push('shaman');
@@ -14232,11 +14689,13 @@ body.touch-active .hud-editor-panel {
     const isKingWave = wave % 10 === 0;
     const isMoleWave = !isKingWave && wave % 5 === 0;
     const baseCount = Math.min(26, 5 + Math.floor(wave * 2.2));
-    const count = isKingWave
+    const waveBase = isKingWave
       ? Math.max(4, Math.floor(baseCount * 0.45))
       : isMoleWave
         ? Math.max(5, Math.floor(baseCount * 0.6))
         : baseCount;
+    const n = Math.max(1, Math.min(4, Math.floor(playerCount) || 1));
+    const count = Math.round(waveBase * (1 + (n - 1) * 0.25));
 
     const queue = [];
     for (let i = 0; i < count; i++) {
@@ -14248,11 +14707,12 @@ body.touch-active .hud-editor-panel {
   function startEndlessWave(state, waveNum, sfx) {
     const w = Math.max(1, Math.floor(waveNum));
     const endless = state.endless;
+    const nPlayers = Math.max(1, getAllHamsters(state).length);
     endless.wave = w;
     endless.phase = 'combat';
     endless.intermissionTimer = 0;
     endless.killedInWave = 0;
-    endless.spawnQueue = buildEndlessWaveQueue(w);
+    endless.spawnQueue = buildEndlessWaveQueue(w, nPlayers);
     endless.spawnTimer = 0.4;
 
     state.boss = null;
@@ -14336,6 +14796,7 @@ body.touch-active .hud-editor-panel {
     state.mode = 'endless';
     state.screen = 'playing';
     state.coop = createDefaultCoopState();
+    state.coopHamsters = [];
     state.partnerHamster = null;
     state.levelIndex = 0;
     state.levelConfig = config;
@@ -14425,7 +14886,9 @@ body.touch-active .hud-editor-panel {
     }
 
     // Combat phase: spawn rats from burrow holes out of spawnQueue
-    if (endless.spawnQueue.length > 0 && state.rats.length < 18) {
+    const nPlayers = Math.max(1, getAllHamsters(state).length);
+    const maxActiveRats = Math.min(26, 18 + (nPlayers - 1) * 3);
+    if (endless.spawnQueue.length > 0 && state.rats.length < maxActiveRats) {
       endless.spawnTimer -= dt;
       if (endless.spawnTimer <= 0) {
         const kind = endless.spawnQueue.shift();
@@ -14476,7 +14939,8 @@ body.touch-active .hud-editor-panel {
       endless.phase = 'intermission';
       endless.intermissionTimer = 3.5;
 
-      for (const h of [state.hamster, state.partnerHamster]) {
+      const allHamsters = getAllHamsters(state);
+      for (const h of allHamsters) {
         if (!h) continue;
         if (h.downed) {
           h.downed = false;
@@ -14502,7 +14966,7 @@ body.touch-active .hud-editor-panel {
         }
       }
 
-      spawnEndlessGrains(state, randomInt(6, 8), 2);
+      spawnEndlessGrains(state, 5 + allHamsters.length * 2, 2);
 
       endless.bestWave = Math.max(endless.bestWave, endless.wave);
       endless.bestScore = Math.max(endless.bestScore, state.score);
@@ -15358,9 +15822,8 @@ body.touch-active .hud-editor-panel {
 
         // Armored rat frontal shield reduces regular seed shot damage by 60%
         const shooter =
-          shot.ownerId === 'p2' && state.partnerHamster
-            ? state.partnerHamster
-            : state.hamster;
+          getAllHamsters(state).find((h) => h.playerId === shot.ownerId) ||
+          state.hamster;
         let finalDmg = shot.damage;
         let armorBlocked = false;
         if (rat.kind === 'armored' && !hasBuff(shooter, 'attack')) {
@@ -16009,19 +16472,24 @@ body.touch-active .hud-editor-panel {
 
   function updateHamster(state, input, dt, sfx) {
     updateSingleHamster(state, state.hamster, input, dt, sfx, false);
-    if (state.coop?.enabled && state.coop.role === 'host' && state.partnerHamster) {
-      const guestInput = state.coop.guestInput || EMPTY_INPUT;
-      if (isValidSkinId(guestInput.skinId)) {
-        state.partnerHamster.skinId = guestInput.skinId;
+    if (state.coop?.enabled && state.coop.role === 'host') {
+      const coopList = Array.isArray(state.coopHamsters)
+        ? state.coopHamsters
+        : state.partnerHamster
+          ? [state.partnerHamster]
+          : [];
+      for (const guestHamster of coopList) {
+        if (!guestHamster) continue;
+        const pid = guestHamster.playerId || 'p2';
+        const guestInput =
+          state.coop.guestInputs?.[pid] ||
+          (pid === 'p2' ? state.coop.guestInput : null) ||
+          EMPTY_INPUT;
+        if (isValidSkinId(guestInput.skinId)) {
+          guestHamster.skinId = guestInput.skinId;
+        }
+        updateSingleHamster(state, guestHamster, guestInput, dt, sfx, true);
       }
-      updateSingleHamster(
-        state,
-        state.partnerHamster,
-        guestInput,
-        dt,
-        sfx,
-        true
-      );
     }
   }
 
@@ -17016,36 +17484,104 @@ body.touch-active .hud-editor-panel {
 
   function syncCoopPartnerPresence(state, sfx) {
     if (!state.coop?.enabled || state.coop.role !== 'host') return;
-    if (state.coop.partnerConnected && !state.partnerHamster) {
-      const p = spawnPartnerHamster(state);
-      spawnParticles(state, p.x, p.y, 18, '#7dd3fc', {
-        speedMin: 45,
-        speedMax: 160,
-        sizeMin: 2.5,
-        sizeMax: 5.5,
-        lifeMin: 0.25,
-        lifeMax: 0.6,
-      });
-      state.bannerText = 'ДРУГ ПОДКЛЮЧИЛСЯ!';
-      state.bannerSubtext = 'Снежно-голубой хомячок в бою!';
-      state.bannerTimer = 2.6;
-      sfx?.playBuffPickup?.();
-      pushCoopSfx(state, 'buff');
-    } else if (!state.coop.partnerConnected && state.partnerHamster) {
-      const px = state.partnerHamster.x;
-      const py = state.partnerHamster.y;
-      spawnParticles(state, px, py, 14, '#7dd3fc', {
-        speedMin: 35,
-        speedMax: 120,
-        sizeMin: 2.5,
-        sizeMax: 5,
-        lifeMin: 0.22,
-        lifeMax: 0.5,
-      });
-      spawnFloatingText(state, px, py - 24, 'Друг вышел', '#bae6fd', 1.0, 1.2);
-      state.partnerHamster = null;
-      state.coop.guestInput = null;
+    if (!Array.isArray(state.coopHamsters)) {
+      state.coopHamsters = state.partnerHamster ? [state.partnerHamster] : [];
     }
+    if (!state.coop.guestInputs || typeof state.coop.guestInputs !== 'object') {
+      state.coop.guestInputs = {};
+    }
+
+    const desired = [];
+    const seen = new Set(['p1']);
+    if (Array.isArray(state.coop.guests) && state.coop.guests.length > 0) {
+      for (let i = 0; i < state.coop.guests.length && desired.length < 3; i++) {
+        const g = normalizeGuestSpec(state.coop.guests[i], desired.length);
+        if (seen.has(g.playerId)) continue;
+        seen.add(g.playerId);
+        desired.push(g);
+      }
+    } else if (state.coop.partnerConnected) {
+      desired.push({
+        playerId: 'p2',
+        name: String(state.coop.partnerName || 'Игрок 2'),
+        skinId: '',
+      });
+    }
+
+    const desiredById = new Map();
+    for (const g of desired) {
+      desiredById.set(g.playerId, g);
+    }
+
+    // Remove disconnected guests
+    for (let i = state.coopHamsters.length - 1; i >= 0; i--) {
+      const h = state.coopHamsters[i];
+      if (!h || !desiredById.has(h.playerId)) {
+        if (h) {
+          const col = COOP_PARTICLE_COLOR_BY_SLOT[h.playerId] || '#7dd3fc';
+          spawnParticles(state, h.x, h.y, 14, col, {
+            speedMin: 35,
+            speedMax: 120,
+            sizeMin: 2.5,
+            sizeMax: 5,
+            lifeMin: 0.22,
+            lifeMax: 0.5,
+          });
+          spawnFloatingText(
+            state,
+            h.x,
+            h.y - 24,
+            `${h.name || 'Игрок'} вышел`,
+            col,
+            1.0,
+            1.2
+          );
+          delete state.coop.guestInputs[h.playerId];
+          if (h.playerId === 'p2') {
+            state.coop.guestInput = null;
+          }
+        }
+        state.coopHamsters.splice(i, 1);
+      }
+    }
+
+    // Spawn newly joined guests and refresh names/skins
+    const maxPlayers = state.coop.maxPlayers || 4;
+    for (let i = 0; i < desired.length; i++) {
+      const g = desired[i];
+      const existing = state.coopHamsters.find((h) => h && h.playerId === g.playerId);
+      if (!existing) {
+        const p = spawnCoopHamster(state, g.playerId, g.name, g.skinId, i);
+        const col = COOP_PARTICLE_COLOR_BY_SLOT[g.playerId] || '#7dd3fc';
+        spawnParticles(state, p.x, p.y, 18, col, {
+          speedMin: 45,
+          speedMax: 160,
+          sizeMin: 2.5,
+          sizeMax: 5.5,
+          lifeMin: 0.25,
+          lifeMax: 0.6,
+        });
+        const countNow = 1 + state.coopHamsters.length;
+        const label = (p.name || DEFAULT_PLAYER_NAME_BY_SLOT[g.playerId] || 'ИГРОК').toUpperCase();
+        state.bannerText = `${label} ПОДКЛЮЧИЛСЯ! (${countNow}/${maxPlayers})`;
+        state.bannerSubtext = 'Отряд хомячков готов к бою!';
+        state.bannerTimer = 2.6;
+        sfx?.playBuffPickup?.();
+        pushCoopSfx(state, 'buff');
+      } else {
+        if (g.name && g.name.trim()) {
+          existing.name = g.name.trim();
+        }
+        if (isValidSkinId(g.skinId) && !state.coop.guestInputs?.[g.playerId]?.skinId) {
+          existing.skinId = g.skinId;
+        }
+      }
+    }
+
+    syncPartnerAlias(state);
+    state.coop.playersCount = 1 + state.coopHamsters.length;
+    state.coop.partnerConnected = state.coopHamsters.length > 0;
+    state.coop.partnerName = state.coopHamsters[0]?.name || '';
   }
 
   function pickRespawnGrainKind(allowBuff, endlessBias) {
@@ -17074,9 +17610,10 @@ body.touch-active .hud-editor-panel {
       return;
     }
 
+    const nPlayers = Math.max(1, getAllHamsters(state).length);
     let interval = 4.2;
     if (isEndless) {
-      interval = state.partnerHamster ? 2.4 : 3.2;
+      interval = Math.max(1.4, 3.4 - nPlayers * 0.45);
     } else if (isMoleFight) {
       interval = 4.5;
     }
@@ -17086,7 +17623,7 @@ body.touch-active .hud-editor-panel {
     state.grainRespawnTimer = 0;
 
     if (isEndless) {
-      const cap = state.partnerHamster ? 22 : 16;
+      const cap = 14 + nPlayers * 5;
       const buffCap = 4;
       let totalActive = 0;
       let buffActive = 0;
@@ -17175,6 +17712,316 @@ body.touch-active .hud-editor-panel {
     });
   }
 
+  function interpolateEnemyVisual(entity, dt) {
+    if (!entity) return;
+    entity._netSnapAge = (entity._netSnapAge || 0) + dt;
+    const age = Math.min(0.1, entity._netSnapAge);
+    const baseX = typeof entity._netX === 'number' ? entity._netX : entity.x;
+    const baseY = typeof entity._netY === 'number' ? entity._netY : entity.y;
+    const tx = baseX + (entity._netVx || 0) * age;
+    const ty = baseY + (entity._netVy || 0) * age;
+    const dist = Math.hypot(tx - entity.x, ty - entity.y);
+    if (dist > 180) {
+      entity.x = tx;
+      entity.y = ty;
+    } else {
+      const k = 1 - Math.exp(-18 * dt);
+      entity.x += (tx - entity.x) * k;
+      entity.y += (ty - entity.y) * k;
+    }
+    if (typeof entity._netFacingAngle === 'number') {
+      const diff = normalizeAngle(entity._netFacingAngle - (entity.facingAngle || 0));
+      entity.facingAngle = normalizeAngle((entity.facingAngle || 0) + diff * Math.min(1, dt * 16));
+    }
+    entity.animTime = (entity.animTime || 0) + dt * 7;
+    if (entity.hitFlash > 0) {
+      entity.hitFlash = Math.max(0, entity.hitFlash - dt);
+    }
+  }
+
+  function updateCoopGuestVisuals(state, input, dt) {
+    if (!state || dt <= 0) return;
+    const localH = getLocalHamster(state);
+    const allHamsters = getAllHamsters(state);
+
+    // 1. Local guest hamster: client-side movement prediction + smooth reconciliation
+    if (localH) {
+      localH._netSnapAge = (localH._netSnapAge || 0) + dt;
+      localH.hitFlash = Math.max(0, (localH.hitFlash || 0) - dt);
+      localH.attackTimer = Math.max(0, (localH.attackTimer || 0) - dt);
+      localH.shootRecoil = Math.max(0, (localH.shootRecoil || 0) - dt);
+      const targetCheek =
+        (localH.cheekAmmo ?? 0) / Math.max(1, localH.cheekMaxAmmo ?? 24);
+      localH.cheekVisual =
+        (localH.cheekVisual ?? 0) +
+        (targetCheek - (localH.cheekVisual ?? 0)) * Math.min(1, dt * 8);
+      localH.cheekInflatePulse = Math.max(0, (localH.cheekInflatePulse || 0) - dt * 5.5);
+      localH.cheekDeflatePulse = Math.max(0, (localH.cheekDeflatePulse || 0) - dt * 9.0);
+
+      let moveX = 0;
+      let moveY = 0;
+      let hasMoveInput = false;
+      if (input) {
+        const ax = Number(input.moveX) || 0;
+        const ay = Number(input.moveY) || 0;
+        const alen = Math.hypot(ax, ay);
+        if (alen > 0.08) {
+          const clamped = Math.min(1, alen);
+          moveX = (ax / alen) * clamped;
+          moveY = (ay / alen) * clamped;
+          hasMoveInput = true;
+        } else {
+          moveX = (input.right ? 1 : 0) - (input.left ? 1 : 0);
+          moveY = (input.down ? 1 : 0) - (input.up ? 1 : 0);
+          hasMoveInput = moveX !== 0 || moveY !== 0;
+          if (hasMoveInput) {
+            const len = Math.hypot(moveX, moveY);
+            moveX /= len;
+            moveY /= len;
+          }
+        }
+      }
+
+      const canPredictMove =
+        !localH.downed && (localH.stunTimer || 0) <= 0 && (localH.dashTimer || 0) <= 0;
+
+      if (canPredictMove) {
+        if (hasMoveInput) {
+          const spd = getHamsterSpeed(localH);
+          const dx = moveX * spd * dt;
+          const dy = moveY * spd * dt;
+          if (state.map && typeof HRUM.moveWithCollision === 'function') {
+            const moved = HRUM.moveWithCollision(
+              state.map,
+              localH.x,
+              localH.y,
+              dx,
+              dy,
+              localH.radius || HAMSTER_RADIUS
+            );
+            localH.x = moved.x;
+            localH.y = moved.y;
+          } else {
+            localH.x += dx;
+            localH.y += dy;
+          }
+        }
+
+        if (typeof localH._netX === 'number' && typeof localH._netY === 'number') {
+          const errX = localH._netX - localH.x;
+          const errY = localH._netY - localH.y;
+          const errDist = Math.hypot(errX, errY);
+          if (errDist > 140) {
+            localH.x = localH._netX;
+            localH.y = localH._netY;
+          } else {
+            const pull = 1 - Math.exp(-12 * dt);
+            localH.x += errX * pull;
+            localH.y += errY * pull;
+          }
+        }
+
+        localH.isMoving =
+          hasMoveInput || Math.hypot(localH._netVx || 0, localH._netVy || 0) > 18;
+        const mult = getBuffMultiplier(localH);
+        localH.animTime =
+          (localH.animTime || 0) + dt * (localH.isMoving ? 10 * mult.speed : 2.5);
+
+        if (input?.usingMouseAim) {
+          updateHamsterMouseAim(state, input);
+        } else if (hasMoveInput) {
+          const targetAngle = Math.atan2(moveY, moveX);
+          const diff = normalizeAngle(targetAngle - (localH.facingAngle || 0));
+          localH.facingAngle = normalizeAngle(
+            (localH.facingAngle || 0) + diff * Math.min(1, dt * 18)
+          );
+          localH.facingDir = angleToFacingDir(localH.facingAngle);
+        } else if (typeof localH._netFacingAngle === 'number') {
+          const diff = normalizeAngle(localH._netFacingAngle - (localH.facingAngle || 0));
+          localH.facingAngle = normalizeAngle(
+            (localH.facingAngle || 0) + diff * Math.min(1, dt * 16)
+          );
+          localH.facingDir = angleToFacingDir(localH.facingAngle);
+        }
+      } else {
+        // Dashing, stunned or downed: smooth dead-reckoning / fast lerp without jerk
+        const wasDash = (localH.dashTimer || 0) > 0;
+        localH.dashTimer = Math.max(0, (localH.dashTimer || 0) - dt);
+        localH.stunTimer = Math.max(0, (localH.stunTimer || 0) - dt);
+        if (typeof localH._netX === 'number' && typeof localH._netY === 'number') {
+          const age = Math.min(0.08, localH._netSnapAge);
+          const tx = localH._netX + (localH._netVx || 0) * age;
+          const ty = localH._netY + (localH._netVy || 0) * age;
+          const d = Math.hypot(tx - localH.x, ty - localH.y);
+          if (d > 180) {
+            localH.x = tx;
+            localH.y = ty;
+          } else {
+            const k = 1 - Math.exp(-20 * dt);
+            localH.x += (tx - localH.x) * k;
+            localH.y += (ty - localH.y) * k;
+          }
+        }
+        localH.animTime = (localH.animTime || 0) + dt * (wasDash ? 18 : 2.0);
+        if (input?.usingMouseAim) {
+          updateHamsterMouseAim(state, input);
+        }
+      }
+
+      if (state.map && typeof HRUM.revealAround === 'function') {
+        HRUM.revealAround(state.map, localH.x, localH.y, REVEAL_RADIUS_TILES);
+      }
+    }
+
+    // 2. Remote hamsters: dead-reckoning + exponential lerp at 60 FPS
+    for (const h of allHamsters) {
+      if (!h || h === localH) continue;
+      h._netSnapAge = (h._netSnapAge || 0) + dt;
+      const age = Math.min(0.11, h._netSnapAge);
+      const baseX = typeof h._netX === 'number' ? h._netX : h.x;
+      const baseY = typeof h._netY === 'number' ? h._netY : h.y;
+      const tx = baseX + (h._netVx || 0) * age;
+      const ty = baseY + (h._netVy || 0) * age;
+      const dist = Math.hypot(tx - h.x, ty - h.y);
+      if (dist > 180) {
+        h.x = tx;
+        h.y = ty;
+      } else {
+        const k = 1 - Math.exp(-18 * dt);
+        h.x += (tx - h.x) * k;
+        h.y += (ty - h.y) * k;
+      }
+      if (typeof h._netFacingAngle === 'number') {
+        const diff = normalizeAngle(h._netFacingAngle - (h.facingAngle || 0));
+        h.facingAngle = normalizeAngle((h.facingAngle || 0) + diff * Math.min(1, dt * 18));
+        h.facingDir = angleToFacingDir(h.facingAngle);
+      }
+      const speedMoving = h.isMoving || Math.hypot(h._netVx || 0, h._netVy || 0) > 18;
+      h.animTime = (h.animTime || 0) + dt * (h.dashTimer > 0 ? 18 : speedMoving ? 10 : 2.5);
+      h.hitFlash = Math.max(0, (h.hitFlash || 0) - dt);
+      h.dashTimer = Math.max(0, (h.dashTimer || 0) - dt);
+      h.attackTimer = Math.max(0, (h.attackTimer || 0) - dt);
+      h.shootRecoil = Math.max(0, (h.shootRecoil || 0) - dt);
+      const targetCheek = (h.cheekAmmo ?? 0) / Math.max(1, h.cheekMaxAmmo ?? 24);
+      h.cheekVisual =
+        (h.cheekVisual ?? 0) + (targetCheek - (h.cheekVisual ?? 0)) * Math.min(1, dt * 8);
+      h.cheekInflatePulse = Math.max(0, (h.cheekInflatePulse || 0) - dt * 5.5);
+      h.cheekDeflatePulse = Math.max(0, (h.cheekDeflatePulse || 0) - dt * 9.0);
+    }
+
+    // 3. Rats, Mole & Rat King: dead-reckoning + smooth lerp
+    if (Array.isArray(state.rats)) {
+      for (const rat of state.rats) {
+        interpolateEnemyVisual(rat, dt);
+      }
+    }
+    if (state.mole) {
+      interpolateEnemyVisual(state.mole, dt);
+    }
+    if (state.boss) {
+      interpolateEnemyVisual(state.boss, dt);
+    }
+
+    // 4. Projectiles & falling rocks: integrate velocities between packets
+    for (const arr of [state.hamsterShots, state.enemySeedShots, state.earthSpikes]) {
+      if (!Array.isArray(arr)) continue;
+      for (let i = arr.length - 1; i >= 0; i--) {
+        const p = arr[i];
+        if (!p) continue;
+        p.x += (p.vx || 0) * dt;
+        p.y += (p.vy || 0) * dt;
+        if (typeof p.rotation === 'number') {
+          p.rotation += dt * 10;
+        }
+        if (typeof p.life === 'number') {
+          p.life += dt;
+          if (typeof p.maxLife === 'number' && p.life > p.maxLife + 0.12) {
+            arr.splice(i, 1);
+          }
+        }
+      }
+    }
+
+    if (Array.isArray(state.dirtProjectiles)) {
+      for (let i = state.dirtProjectiles.length - 1; i >= 0; i--) {
+        const d = state.dirtProjectiles[i];
+        if (!d) continue;
+        d.x += (d.vx || 0) * dt;
+        d.y += (d.vy || 0) * dt;
+        d.vz = (d.vz || 0) - DIRT_GRAVITY * dt;
+        if (typeof d.z === 'number') {
+          d.z = Math.max(0, d.z + d.vz * dt);
+        }
+        if (typeof d.life === 'number') {
+          d.life += dt;
+        }
+      }
+    }
+
+    if (Array.isArray(state.fallingRocks)) {
+      for (const rock of state.fallingRocks) {
+        if (!rock) continue;
+        if (typeof rock.warningTime === 'number' && rock.warningTime > 0) {
+          rock.warningTime = Math.max(0, rock.warningTime - dt);
+        } else if (!rock.fallen && typeof rock.z === 'number') {
+          rock.vz = (rock.vz || 0) + 980 * dt;
+          rock.z = Math.max(0, rock.z - rock.vz * dt);
+        }
+      }
+    }
+
+    // 5. Visual effect timers (slashes & bannerTimer are updated by updateEffects right after)
+    if (Array.isArray(state.shockwaves)) {
+      for (let i = state.shockwaves.length - 1; i >= 0; i--) {
+        const sw = state.shockwaves[i];
+        if (!sw) continue;
+        sw.life = (sw.life || 0) + dt;
+        const t = clamp(sw.life / Math.max(0.01, sw.maxLife || 0.55), 0, 1);
+        if (typeof sw.maxRadius === 'number') {
+          sw.radius = 24 + (sw.maxRadius - 24) * (1 - Math.pow(1 - t, 2));
+        }
+        if (typeof sw.maxLife === 'number' && sw.life >= sw.maxLife) {
+          state.shockwaves.splice(i, 1);
+        }
+      }
+    }
+
+    if (Array.isArray(state.bossClaws)) {
+      for (let i = state.bossClaws.length - 1; i >= 0; i--) {
+        const bc = state.bossClaws[i];
+        if (!bc) continue;
+        bc.life -= dt;
+        if (bc.life <= 0) {
+          state.bossClaws.splice(i, 1);
+        }
+      }
+    }
+
+    updateHealPulses(state, dt);
+
+    if (Array.isArray(state.toxicClouds)) {
+      for (let i = state.toxicClouds.length - 1; i >= 0; i--) {
+        const c = state.toxicClouds[i];
+        if (!c) continue;
+        c.life = (c.life || 0) + dt;
+        if (typeof c.maxLife === 'number' && c.life >= c.maxLife) {
+          state.toxicClouds.splice(i, 1);
+        }
+      }
+    }
+
+    if (Array.isArray(state.burrowHoles)) {
+      for (let i = state.burrowHoles.length - 1; i >= 0; i--) {
+        const bh = state.burrowHoles[i];
+        if (!bh) continue;
+        bh.age = (bh.age || 0) + dt;
+        if (typeof bh.maxAge === 'number' && bh.age >= bh.maxAge) {
+          state.burrowHoles.splice(i, 1);
+        }
+      }
+    }
+  }
+
   function updateGame(state, input, dt, canvasWidth, canvasHeight, sfx) {
     activeDebugState = state;
     activeDebugSfx = sfx;
@@ -17210,14 +18057,12 @@ body.touch-active .hud-editor-panel {
       return;
     }
 
-    // Co-op Guest: host owns authoritative simulation; guest only aims locally, tracks camera & effects
+    // Co-op Guest: host owns authoritative simulation; guest runs 60 FPS prediction, interpolation, camera & effects
     if (state.coop?.enabled && state.coop.role === 'guest') {
       if (pendingCameraSnap.has(state)) {
         updateCamera(state, safeDt, canvasWidth, canvasHeight);
       }
-      if (input?.usingMouseAim) {
-        updateHamsterMouseAim(state, input);
-      }
+      updateCoopGuestVisuals(state, input, safeDt);
       updateLowHpEffects(state, safeDt, sfx);
       updateEffects(state, safeDt);
       updateCamera(state, safeDt, canvasWidth, canvasHeight);
@@ -17468,6 +18313,52 @@ body.touch-active .hud-editor-panel {
       return true;
     },
 
+    demoCoop4() {
+      const state = activeDebugState;
+      const sfx = activeDebugSfx;
+      if (!state || !sfx) return false;
+
+      startCoopEndlessHost(state, sfx, 'DEMO4', 'Игрок 2', true, [
+        { playerId: 'p2', name: 'Игрок 2', skinId: 'frost' },
+        { playerId: 'p3', name: 'Игрок 3', skinId: 'toxic' },
+        { playerId: 'p4', name: 'Игрок 4', skinId: 'golden' },
+      ]);
+      state.hamster.skinId = 'classic';
+      state.hamster.name = 'Хост';
+
+      const baseX = state.hamster.x;
+      const baseY = state.hamster.y;
+      const offsets = [
+        [0, -18],
+        [68, -18],
+        [-68, 28],
+        [68, 28],
+      ];
+      const all = getAllHamsters(state);
+      for (let i = 0; i < all.length; i++) {
+        const h = all[i];
+        const off = offsets[i] || [0, 0];
+        const tx = baseX + off[0];
+        const ty = baseY + off[1];
+        if (
+          isWalkableWorld(state.map, tx, ty) &&
+          !HRUM.circleCollidesMap(state.map, tx, ty, h.radius + 2)
+        ) {
+          h.x = tx;
+          h.y = ty;
+        }
+        h.cheekAmmoKinds = [];
+        for (let k = 0; k < 20; k++) {
+          h.cheekAmmoKinds.push(NORMAL_GRAINS[k % NORMAL_GRAINS.length]);
+        }
+        h.cheekAmmo = 20;
+        h.cheeksFullness = 20 / h.cheekMaxAmmo;
+        h.cheekVisual = h.cheeksFullness;
+      }
+      pendingCameraSnap.add(state);
+      return true;
+    },
+
     unlockAllSkins() {
       const unlocked = HRUM.SKINS?.unlockAllForDebug?.() || [];
       if (activeDebugState) {
@@ -17488,6 +18379,9 @@ body.touch-active .hud-editor-panel {
     adjustUserZoom,
     updateHamsterMouseAim,
     addCameraShake,
+    getAllHamsters,
+    getAliveHamsters,
+    getHamsterSpeed,
     getLocalHamster,
     getRemoteHamster,
     getNearestAliveHamster,
@@ -17498,6 +18392,7 @@ body.touch-active .hud-editor-panel {
     startCoopEndlessHost,
     startCoopEndlessGuest,
     applyCoopSnapshot,
+    updateCoopGuestVisuals,
     spawnRatAt,
     spawnGrainAt,
     spawnParticles,
@@ -17528,8 +18423,12 @@ body.touch-active .hud-editor-panel {
 
   const STORAGE_KEY = 'hrum_coop_server';
   const FALLBACK_SERVER = 'http://192.168.0.104:5173';
-  const SYNC_INTERVAL = 0.05; // 20 Hz
+  const SYNC_INTERVAL_LAN = 0.033; // ~30 Hz
+  const SYNC_INTERVAL_P2P = 0.04; // 25 Hz
+  const SYNC_INTERVAL = SYNC_INTERVAL_LAN;
   const FETCH_TIMEOUT_MS = 2500;
+  const PLAIN_HEADERS = { 'Content-Type': 'text/plain; charset=utf-8' };
+  const MAX_PLAYERS = 4;
 
   // WebRTC P2P constants
   const NTFY_BASE_V2 = 'https://ntfy.sh/hrumnorka-p2p-v2-';
@@ -17569,6 +18468,10 @@ body.touch-active .hud-editor-panel {
       code: '',
       serverBase: '',
       localName: '',
+      localPlayerId: 'p1',
+      playersCount: 1,
+      maxPlayers: MAX_PLAYERS,
+      guests: [],
       partnerConnected: false,
       partnerName: '',
       partnerSkinId: '',
@@ -17584,11 +18487,25 @@ body.touch-active .hud-editor-panel {
       : 'classic';
   }
 
-  function applyGuestSkinToHostState(state, skinId) {
+  function applyGuestSkinToHostState(state, skinId, playerId = 'p2') {
     if (typeof skinId !== 'string' || !skinId) return;
-    session.partnerSkinId = skinId;
-    if (state && state.partnerHamster) {
+    if (playerId === 'p2') {
+      session.partnerSkinId = skinId;
+    }
+    if (!state) return;
+    if (typeof HRUM.getAllHamsters === 'function') {
+      const all = HRUM.getAllHamsters(state);
+      for (let i = 0; i < all.length; i++) {
+        if (all[i] && all[i].playerId === playerId) {
+          all[i].skinId = skinId;
+        }
+      }
+    }
+    if (playerId === 'p2' && state.partnerHamster) {
       state.partnerHamster.skinId = skinId;
+    }
+    if (state.partnerHamsters && state.partnerHamsters[playerId]) {
+      state.partnerHamsters[playerId].skinId = skinId;
     }
   }
 
@@ -17599,6 +18516,37 @@ body.touch-active .hud-editor-panel {
     }
     const snap = payload.snapshot || payload;
     if (!snap || typeof snap !== 'object') return;
+
+    if (Array.isArray(snap.players)) {
+      const byId = {};
+      for (let i = 0; i < snap.players.length; i++) {
+        const sp = snap.players[i];
+        if (sp && sp.playerId && typeof sp.skinId === 'string') {
+          byId[sp.playerId] = sp.skinId;
+        }
+      }
+      if (typeof HRUM.getAllHamsters === 'function') {
+        const all = HRUM.getAllHamsters(state);
+        for (let i = 0; i < all.length; i++) {
+          const h = all[i];
+          if (h && h.playerId && byId[h.playerId]) {
+            h.skinId = byId[h.playerId];
+          }
+        }
+      }
+      if (state.hamster && byId.p1) state.hamster.skinId = byId.p1;
+      if (state.partnerHamster && byId.p2) state.partnerHamster.skinId = byId.p2;
+      if (state.partnerHamsters) {
+        const keys = Object.keys(byId);
+        for (let i = 0; i < keys.length; i++) {
+          const k = keys[i];
+          if (state.partnerHamsters[k]) {
+            state.partnerHamsters[k].skinId = byId[k];
+          }
+        }
+      }
+    }
+
     const p1Snap = snap.p1 || snap.hamster;
     if (p1Snap && typeof p1Snap.skinId === 'string' && state.hamster) {
       state.hamster.skinId = p1Snap.skinId;
@@ -18178,7 +19126,7 @@ body.touch-active .hud-editor-panel {
         localBase + '/api/coop/signal',
         {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: PLAIN_HEADERS,
           body: JSON.stringify({ topic: topicSuffix, body }),
         },
         5500
@@ -18274,16 +19222,14 @@ body.touch-active .hud-editor-panel {
 
     if (!pub.ok) {
       session = {
+        ...createEmptySession(),
         active: true,
         transport: 'p2p',
         role: 'host',
         code: 'OFFLINE',
-        serverBase: '',
         localName: cleanName,
-        partnerConnected: false,
-        partnerName: '',
-        partnerSkinId: '',
-        started: false,
+        localPlayerId: 'p1',
+        maxPlayers: 2,
         statusText: 'Используй Офлайн-код ниже',
         error: 'Не удалось связаться с сигналингом — используй Офлайн-код ниже!',
       };
@@ -18296,18 +19242,15 @@ body.touch-active .hud-editor-panel {
     }
 
     session = {
+      ...createEmptySession(),
       active: true,
       transport: 'p2p',
       role: 'host',
       code,
-      serverBase: '',
       localName: cleanName,
-      partnerConnected: false,
-      partnerName: '',
-      partnerSkinId: '',
-      started: false,
+      localPlayerId: 'p1',
+      maxPlayers: 2,
       statusText: 'Ждём друга по коду...',
-      error: '',
     };
 
     let polling = false;
@@ -18444,18 +19387,17 @@ body.touch-active .hud-editor-panel {
       }
 
       session = {
+        ...createEmptySession(),
         active: true,
         transport: 'p2p',
         role: 'guest',
         code: cleanCode,
-        serverBase: '',
         localName: cleanName,
-        partnerConnected: false,
+        localPlayerId: 'p2',
+        playersCount: 2,
+        maxPlayers: 2,
         partnerName: 'Хост',
-        partnerSkinId: '',
-        started: false,
         statusText: 'Устанавливаем прямое P2P-соединение...',
-        error: '',
       };
       syncAccum = SYNC_INTERVAL;
       inFlight = false;
@@ -18495,17 +19437,15 @@ body.touch-active .hud-editor-panel {
       const encodedOffer = await encodeSignal(pc.localDescription);
 
       session = {
+        ...createEmptySession(),
         active: true,
         transport: 'p2p',
         role: 'host',
         code: 'OFFLINE',
-        serverBase: '',
         localName: cleanName,
-        partnerConnected: false,
-        partnerName: '',
-        started: false,
+        localPlayerId: 'p1',
+        maxPlayers: 2,
         statusText: 'Передай офлайн-код другу и вставь его ответ',
-        error: '',
       };
       syncAccum = SYNC_INTERVAL;
       inFlight = false;
@@ -18548,17 +19488,17 @@ body.touch-active .hud-editor-panel {
       const encodedAnswer = await encodeSignal(pc.localDescription);
 
       session = {
+        ...createEmptySession(),
         active: true,
         transport: 'p2p',
         role: 'guest',
         code: 'OFFLINE',
-        serverBase: '',
         localName: cleanName,
-        partnerConnected: false,
+        localPlayerId: 'p2',
+        playersCount: 2,
+        maxPlayers: 2,
         partnerName: 'Хост',
-        started: false,
         statusText: 'Отправь код ответа хосту для прямого соединения',
-        error: '',
       };
       syncAccum = SYNC_INTERVAL;
       inFlight = false;
@@ -18656,7 +19596,7 @@ body.touch-active .hud-editor-panel {
     const cleanName = String(hostName || 'Хост').trim() || 'Хост';
     const data = await fetchJson(base + '/api/coop/create', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: PLAIN_HEADERS,
       body: JSON.stringify({ hostName: cleanName }),
     });
     if (data && data.ok && data.code) {
@@ -18667,13 +19607,18 @@ body.touch-active .hud-editor-panel {
         code: String(data.code),
         serverBase: base,
         localName: cleanName,
+        localPlayerId: 'p1',
+        playersCount: 1,
+        maxPlayers: Number(data.maxPlayers) || MAX_PLAYERS,
+        guests: [],
         partnerConnected: false,
         partnerName: '',
+        partnerSkinId: '',
         started: false,
         statusText: 'Комната создана в LAN',
         error: '',
       };
-      syncAccum = SYNC_INTERVAL;
+      syncAccum = SYNC_INTERVAL_LAN;
       inFlight = false;
       lastSentMapVersion = -1;
       lastRecvMapVersion = -1;
@@ -18689,7 +19634,7 @@ body.touch-active .hud-editor-panel {
     const cleanName = String(guestName || 'Гость').trim() || 'Гость';
     const data = await fetchJson(base + '/api/coop/join', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: PLAIN_HEADERS,
       body: JSON.stringify({
         code: cleanCode,
         guestName: cleanName,
@@ -18697,6 +19642,7 @@ body.touch-active .hud-editor-panel {
       }),
     });
     if (data && data.ok) {
+      const assignedId = String(data.playerId || 'p2');
       session = {
         active: true,
         transport: 'lan',
@@ -18704,13 +19650,18 @@ body.touch-active .hud-editor-panel {
         code: String(data.code || cleanCode),
         serverBase: base,
         localName: cleanName,
+        localPlayerId: assignedId,
+        playersCount: Number(data.players) || 2,
+        maxPlayers: Number(data.maxPlayers) || MAX_PLAYERS,
+        guests: [],
         partnerConnected: true,
         partnerName: String(data.hostName || 'Хост'),
-        started: false,
+        partnerSkinId: '',
+        started: Boolean(data.started),
         statusText: 'Подключено по LAN',
         error: '',
       };
-      syncAccum = SYNC_INTERVAL;
+      syncAccum = SYNC_INTERVAL_LAN;
       inFlight = false;
       lastSentMapVersion = -1;
       lastRecvMapVersion = -1;
@@ -18731,14 +19682,21 @@ body.touch-active .hud-editor-panel {
     if (prev.active && prev.transport === 'lan' && prev.code && prev.serverBase) {
       void fetchJson(prev.serverBase + '/api/coop/leave', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ code: prev.code, role: prev.role }),
+        headers: PLAIN_HEADERS,
+        body: JSON.stringify({
+          code: prev.code,
+          role: prev.role,
+          playerId: prev.localPlayerId || (prev.role === 'host' ? 'p1' : 'p2'),
+        }),
       }).catch(() => {});
     }
   }
 
   function getSession() {
-    return { ...session };
+    return {
+      ...session,
+      guests: Array.isArray(session.guests) ? session.guests.map((g) => ({ ...g })) : [],
+    };
   }
 
   // === Compact Snapshot Serialization ===
@@ -18803,6 +19761,117 @@ body.touch-active .hud-editor-panel {
     };
   }
 
+  function compactHamster(h, defaultPlayerId, fallbackSkinId) {
+    if (!h) return null;
+    const pid = h.playerId || defaultPlayerId || 'p1';
+    const buffs = Array.isArray(h.buffs)
+      ? h.buffs.map((b) => ({
+          type: b.type || b.kind || '',
+          kind: b.kind || b.type || '',
+          color: b.color || '',
+          shortLabel: b.shortLabel || b.name || '',
+          remaining: compactNum2(b.remaining || 0),
+          duration: compactNum2(b.duration || 0),
+        }))
+      : [];
+
+    return {
+      playerId: pid,
+      name: h.name || '',
+      skinId: h.skinId || fallbackSkinId || 'classic',
+      x: compactNum1(h.x || 0),
+      y: compactNum1(h.y || 0),
+      vx: compactNum1(h.vx || 0),
+      vy: compactNum1(h.vy || 0),
+      hp: Math.round(h.hp || 0),
+      maxHp: Math.round(h.maxHp || 100),
+      facingAngle: compactNum2(h.facingAngle || 0),
+      facingDir: h.facingDir || 'down',
+      animTime: compactNum2(h.animTime || 0),
+      isMoving: Boolean(h.isMoving),
+      buffs,
+      cheekAmmo: Math.round(h.cheekAmmo || 0),
+      cheekMaxAmmo: Math.round(h.cheekMaxAmmo || 0),
+      cheekAmmoKinds: Array.isArray(h.cheekAmmoKinds) ? h.cheekAmmoKinds.slice(0, 8) : [],
+      cheeksFullness: compactNum2(h.cheeksFullness || 0),
+      cheekVisual: compactNum2(h.cheekVisual || 0),
+      cheekInflatePulse: compactNum2(h.cheekInflatePulse || 0),
+      cheekDeflatePulse: compactNum2(h.cheekDeflatePulse || 0),
+      shootRecoil: compactNum2(h.shootRecoil || 0),
+      stunTimer: compactNum2(h.stunTimer || 0),
+      invulnTimer: compactNum2(h.invulnTimer || 0),
+      hitFlash: compactNum2(h.hitFlash || 0),
+      dashTimer: compactNum2(h.dashTimer || 0),
+      dashDirX: compactNum2(h.dashDirX || 0),
+      dashDirY: compactNum2(h.dashDirY || 0),
+      attackTimer: compactNum2(h.attackTimer || 0),
+      attackCooldown: compactNum2(h.attackCooldown || 0),
+      dashCooldown: compactNum2(h.dashCooldown || 0),
+      downed: Boolean(h.downed),
+      reviveProgress: compactNum2(h.reviveProgress || 0),
+      hasCrown: Boolean(h.hasCrown),
+      z: compactNum1(h.z || 0),
+    };
+  }
+
+  function compactRats(rats) {
+    if (!Array.isArray(rats) || rats.length === 0) return [];
+    const out = new Array(rats.length);
+    for (let i = 0; i < rats.length; i++) {
+      const r = rats[i];
+      const item = {
+        id: r.id,
+        kind: r.kind,
+        x: compactNum1(r.x || 0),
+        y: compactNum1(r.y || 0),
+        vx: compactNum1(r.vx || 0),
+        vy: compactNum1(r.vy || 0),
+        radius: compactNum1(r.radius || 16),
+        hp: Math.round(r.hp || 0),
+        maxHp: Math.round(r.maxHp || 1),
+        facingAngle: compactNum2(r.facingAngle || 0),
+        state: r.state || 'patrol',
+        hitFlash: compactNum2(r.hitFlash || 0),
+        animTime: compactNum2(r.animTime || 0),
+      };
+      if (r.holdingClod) item.holdingClod = true;
+      if (r.mouthSeeds) item.mouthSeeds = Math.round(r.mouthSeeds);
+      if (r.shamanAction) item.shamanAction = r.shamanAction;
+      out[i] = item;
+    }
+    return out;
+  }
+
+  function compactGrains(grains) {
+    if (!Array.isArray(grains) || grains.length === 0) return [];
+    const out = [];
+    for (let i = 0; i < grains.length; i++) {
+      const g = grains[i];
+      if (!g || g.collected) continue;
+      out.push({
+        id: g.id,
+        kind: g.kind,
+        x: compactNum1(g.x || 0),
+        y: compactNum1(g.y || 0),
+        isBuff: Boolean(g.isBuff),
+      });
+    }
+    return out;
+  }
+
+  function compactEndless(endless) {
+    if (!endless) return null;
+    return {
+      wave: Math.round(endless.wave || 1),
+      phase: endless.phase || 'fighting',
+      intermissionTimer: compactNum2(endless.intermissionTimer || 0),
+      totalInWave: Math.round(endless.totalInWave || 0),
+      killedInWave: Math.round(endless.killedInWave || 0),
+      bestWave: Math.round(endless.bestWave || 1),
+      bestScore: Math.round(endless.bestScore || 0),
+    };
+  }
+
   function buildHostSnapshot(state) {
     const sfxQueue =
       state.coop && Array.isArray(state.coop.sfxQueue)
@@ -18812,12 +19881,17 @@ body.touch-active .hud-editor-panel {
       state.coop.sfxQueue.length = 0;
     }
 
-    const p1 = compactValue(state.hamster);
-    if (p1) {
-      p1.skinId = (state.hamster && state.hamster.skinId) || getLocalEquippedSkinId();
-    }
-
-    if (
+    // Sync guest skinIds onto host state hamsters if present
+    if (state.coop && state.coop.guestInputs) {
+      const keys = Object.keys(state.coop.guestInputs);
+      for (let i = 0; i < keys.length; i++) {
+        const pid = keys[i];
+        const inp = state.coop.guestInputs[pid];
+        if (inp && typeof inp.skinId === 'string' && inp.skinId) {
+          applyGuestSkinToHostState(state, inp.skinId, pid);
+        }
+      }
+    } else if (
       state.partnerHamster &&
       state.coop &&
       state.coop.guestInput &&
@@ -18829,21 +19903,47 @@ body.touch-active .hud-editor-panel {
       state.partnerHamster.skinId = session.partnerSkinId;
     }
 
-    const p2 = compactValue(state.partnerHamster || null);
-    if (p2) {
-      p2.skinId =
-        (state.partnerHamster && state.partnerHamster.skinId) ||
-        session.partnerSkinId ||
-        'frost';
+    const rawHamsters =
+      typeof HRUM.getAllHamsters === 'function'
+        ? HRUM.getAllHamsters(state)
+        : [state.hamster, state.partnerHamster].filter(Boolean);
+
+    const players = [];
+    let p1 = null;
+    let p2 = null;
+    for (let i = 0; i < rawHamsters.length; i++) {
+      const h = rawHamsters[i];
+      if (!h) continue;
+      const defaultPid = i === 0 ? 'p1' : 'p' + (i + 1);
+      const pid = h.playerId || defaultPid;
+      const fallbackSkin =
+        pid === 'p1'
+          ? getLocalEquippedSkinId()
+          : pid === 'p2'
+            ? session.partnerSkinId || 'frost'
+            : 'frost';
+      const ch = compactHamster(h, pid, fallbackSkin);
+      players.push(ch);
+      if (ch.playerId === 'p1' && !p1) p1 = ch;
+      if (ch.playerId === 'p2' && !p2) p2 = ch;
+    }
+
+    if (!p1 && state.hamster) {
+      p1 = compactHamster(state.hamster, 'p1', getLocalEquippedSkinId());
+      players.unshift(p1);
+    }
+    if (!p2 && state.partnerHamster) {
+      p2 = compactHamster(state.partnerHamster, 'p2', session.partnerSkinId || 'frost');
     }
 
     return {
+      players,
       p1,
       p2,
-      rats: compactValue(state.rats || []),
+      rats: compactRats(state.rats),
       boss: compactValue(state.boss || null),
       mole: compactValue(state.mole || null),
-      grains: compactValue(state.grains || []),
+      grains: compactGrains(state.grains),
       slashes: compactValue(state.slashes || []),
       hamsterShots: compactValue(state.hamsterShots || []),
       enemySeedShots: compactValue(state.enemySeedShots || []),
@@ -18855,7 +19955,7 @@ body.touch-active .hud-editor-panel {
       shockwaves: compactValue(state.shockwaves || []),
       bossClaws: compactValue(state.bossClaws || []),
       burrowHoles: compactValue(state.burrowHoles || []),
-      endless: compactValue(state.endless || null),
+      endless: compactEndless(state.endless),
       score: Math.round(state.score || 0),
       ratsDefeated: Math.round(state.ratsDefeated || 0),
       totalGrainsCollected: Math.round(state.totalGrainsCollected || 0),
@@ -18932,7 +20032,7 @@ body.touch-active .hud-editor-panel {
       if (!p2pDc || p2pDc.readyState !== 'open') return;
 
       syncAccum += safeDt;
-      if (syncAccum < SYNC_INTERVAL) return;
+      if (syncAccum < SYNC_INTERVAL_P2P) return;
       syncAccum = 0;
 
       if (session.role === 'host') {
@@ -18980,11 +20080,11 @@ body.touch-active .hud-editor-panel {
       return;
     }
 
-    // --- LAN HTTP transport ---
+    // --- LAN HTTP transport (~30 Hz, zero OPTIONS preflight) ---
     if (!session.code || !session.serverBase) return;
     syncAccum += safeDt;
 
-    if (inFlight || syncAccum < SYNC_INTERVAL) return;
+    if (inFlight || syncAccum < SYNC_INTERVAL_LAN) return;
     syncAccum = 0;
 
     const activeCode = session.code;
@@ -19025,7 +20125,7 @@ body.touch-active .hud-editor-panel {
       inFlight = true;
       void fetchJson(base + '/api/coop/host-sync', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: PLAIN_HEADERS,
         body: JSON.stringify(payload),
       })
         .then((data) => {
@@ -19039,19 +20139,65 @@ body.touch-active .hud-editor-panel {
           }
           if (data && data.ok) {
             session.error = '';
-            session.partnerConnected = Boolean(data.guestConnected);
-            session.partnerName = String(data.guestName || '');
+
+            // Parse multi-guest slots (p2, p3, p4) with full fallback for legacy servers
+            let guestsList = [];
+            if (Array.isArray(data.guests)) {
+              guestsList = data.guests.map((g) => ({
+                playerId: String((g && g.playerId) || 'p2'),
+                name: String((g && g.name) || 'Игрок 2'),
+                skinId: String((g && g.skinId) || ''),
+                input: (g && g.input) || null,
+              }));
+            } else if (data.guestConnected) {
+              guestsList = [
+                {
+                  playerId: 'p2',
+                  name: String(data.guestName || 'Игрок 2'),
+                  skinId:
+                    (data.guestInput && typeof data.guestInput.skinId === 'string'
+                      ? data.guestInput.skinId
+                      : '') || '',
+                  input: data.guestInput || null,
+                },
+              ];
+            }
+
+            const guestInputs = {};
+            for (let i = 0; i < guestsList.length; i++) {
+              const g = guestsList[i];
+              guestInputs[g.playerId] = g.input || null;
+              const gSkin =
+                (g.input && typeof g.input.skinId === 'string' && g.input.skinId) || g.skinId;
+              if (gSkin) {
+                applyGuestSkinToHostState(state, gSkin, g.playerId);
+              }
+            }
+
+            const firstGuest = guestsList[0] || null;
+            session.guests = guestsList;
+            session.playersCount = Number(data.playersCount) || 1 + guestsList.length;
+            session.maxPlayers = Number(data.maxPlayers) || MAX_PLAYERS;
+            session.partnerConnected = Boolean(data.guestConnected || guestsList.length > 0);
+            session.partnerName = String(data.guestName || (firstGuest && firstGuest.name) || '');
+
             if (shouldSendMap) {
               lastSentMapVersion = mapVersion;
             }
             if (state && state.coop) {
+              state.coop.guests = guestsList;
+              state.coop.guestInputs = guestInputs;
+              state.coop.playersCount = session.playersCount;
+              state.coop.maxPlayers = session.maxPlayers;
               state.coop.partnerConnected = session.partnerConnected;
               state.coop.partnerName = session.partnerName;
-              state.coop.guestInput = data.guestInput || null;
+              state.coop.guestInput =
+                data.guestInput !== undefined
+                  ? data.guestInput
+                  : firstGuest
+                    ? firstGuest.input
+                    : null;
               state.coop.error = '';
-            }
-            if (data.guestInput && typeof data.guestInput.skinId === 'string' && data.guestInput.skinId) {
-              applyGuestSkinToHostState(state, data.guestInput.skinId);
             }
           } else if (data && data.error) {
             session.error = String(data.error);
@@ -19067,8 +20213,12 @@ body.touch-active .hud-editor-panel {
     }
 
     if (activeRole === 'guest') {
+      const localSkin = getLocalEquippedSkinId();
       const payload = {
         code: activeCode,
+        playerId: session.localPlayerId || 'p2',
+        guestName: session.localName || 'Игрок 2',
+        skinId: localSkin,
         lastMapVersion: lastRecvMapVersion,
         input: buildGuestInput(localInput),
       };
@@ -19076,7 +20226,7 @@ body.touch-active .hud-editor-panel {
       inFlight = true;
       void fetchJson(base + '/api/coop/guest-sync', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: PLAIN_HEADERS,
         body: JSON.stringify(payload),
       })
         .then((data) => {
@@ -19110,11 +20260,23 @@ body.touch-active .hud-editor-panel {
           session.error = '';
           session.partnerConnected = true;
           session.started = Boolean(data.started);
+          if (typeof data.playerId === 'string' && data.playerId) {
+            session.localPlayerId = data.playerId;
+          }
+          if (typeof data.playersCount === 'number') {
+            session.playersCount = data.playersCount;
+          }
+          if (typeof data.maxPlayers === 'number') {
+            session.maxPlayers = data.maxPlayers;
+          }
           if (data.mapData && typeof data.mapVersion === 'number') {
             lastRecvMapVersion = data.mapVersion;
           }
 
           if (state && state.coop) {
+            state.coop.localPlayerId = session.localPlayerId;
+            state.coop.playersCount = session.playersCount;
+            state.coop.maxPlayers = session.maxPlayers;
             state.coop.partnerConnected = true;
             state.coop.hostAlive = true;
             state.coop.started = session.started;
@@ -19155,6 +20317,7 @@ body.touch-active .hud-editor-panel {
     encodeSignal,
     decodeSignal,
     _compactNum1: compactNum1,
+    _buildHostSnapshot: buildHostSnapshot,
   };
 })();
 
@@ -20615,10 +21778,38 @@ body.touch-active .hud-editor-panel {
     ctx.restore();
   }
 
+  const COOP_LOCAL_STYLE = {
+    ring: '#4ade80',
+    fill: 'rgba(74, 222, 128, 0.18)',
+    text: '#bbf7d0',
+    label: 'ВЫ',
+  };
+
+  const COOP_SLOT_STYLE = {
+    p1: { ring: '#f59e0b', fill: 'rgba(245, 158, 11, 0.18)', text: '#fde68a', label: 'ХОСТ' },
+    p2: { ring: '#38bdf8', fill: 'rgba(56, 189, 248, 0.18)', text: '#bae6fd', label: 'ИГРОК 2' },
+    p3: { ring: '#c084fc', fill: 'rgba(192, 132, 252, 0.18)', text: '#e9d5ff', label: 'ИГРОК 3' },
+    p4: { ring: '#fb7185', fill: 'rgba(251, 113, 133, 0.18)', text: '#fecdd3', label: 'ИГРОК 4' },
+  };
+
+  function getCoopSlotStyle(hamster, isLocal) {
+    if (isLocal) return COOP_LOCAL_STYLE;
+    return COOP_SLOT_STYLE[hamster?.playerId] || COOP_SLOT_STYLE.p2;
+  }
+
+  function getAllHamstersSafe(state) {
+    if (typeof HRUM.getAllHamsters === 'function') {
+      const list = HRUM.getAllHamsters(state);
+      if (Array.isArray(list) && list.length > 0) return list;
+    }
+    return [state.hamster, state.partnerHamster].filter(Boolean);
+  }
+
   function drawHamsterEntity(ctx, hamster, time, opts = {}) {
     const isP2 = Boolean(opts.isP2);
     const coopEnabled = Boolean(opts.coopEnabled);
     const isLocal = opts.isLocal !== false;
+    const slotStyle = getCoopSlotStyle(hamster, isLocal);
 
     const x = Math.round(hamster.x);
     const y = Math.round(hamster.y);
@@ -20630,13 +21821,11 @@ body.touch-active .hud-editor-panel {
     const hasFury = hasHamsterBuff(hamster, 'fury');
     const hasShield = hasHamsterBuff(hamster, 'shield');
 
-    // Кооп-кольцо под лапками (изумрудное под собой, небесно-голубое под другом!)
+    // Кооп-кольцо под лапками (изумрудное под собой, цвет слота p1–p4 под напарниками!)
     if (coopEnabled) {
-      const ringColor = isLocal ? '#4ade80' : '#38bdf8';
-      const ringFill = isLocal ? 'rgba(74, 222, 128, 0.18)' : 'rgba(56, 189, 248, 0.18)';
       ctx.save();
-      ctx.fillStyle = ringFill;
-      ctx.strokeStyle = ringColor;
+      ctx.fillStyle = slotStyle.fill;
+      ctx.strokeStyle = slotStyle.ring;
       ctx.lineWidth = 2.5;
       ctx.beginPath();
       ctx.ellipse(x, y + 6, r + 6, Math.round((r + 6) * 0.52), 0, 0, Math.PI * 2);
@@ -20765,16 +21954,16 @@ body.touch-active .hud-editor-panel {
       ctx.restore();
     }
 
-    // Бейдж «ВЫ» или «ДРУГ» над хомячком в коопе
+    // Бейдж «ВЫ» или имя слота (ХОСТ / ИГРОК 2 / ИГРОК 3 / ИГРОК 4) над хомячком в коопе
     if (coopEnabled) {
       const badgeY = Math.round(y - z - (hamster.downed ? 44 : 36));
       drawCoopBadge(
         ctx,
         x,
         badgeY,
-        isLocal ? 'ВЫ' : 'ДРУГ',
-        isLocal ? '#4ade80' : '#38bdf8',
-        isLocal ? '#bbf7d0' : '#bae6fd'
+        slotStyle.label,
+        slotStyle.ring,
+        slotStyle.text
       );
     }
   }
@@ -21355,59 +22544,64 @@ body.touch-active .hud-editor-panel {
   }
 
   function drawPartnerCompass(ctx, state, camX, camY, zoom, width, height) {
-    if (state.screen !== 'playing' || !state.coop?.enabled || !state.partnerHamster) return;
+    if (state.screen !== 'playing' || !state.coop?.enabled) return;
+    const allHamsters = getAllHamstersSafe(state);
+    if (allHamsters.length <= 1) return;
     const localH = HRUM.getLocalHamster?.(state) || state.hamster;
-    const partnerH = localH === state.hamster ? state.partnerHamster : state.hamster;
-    if (!partnerH) return;
 
-    const px = (partnerH.x - camX) * zoom;
-    const py = (partnerH.y - camY) * zoom;
     const margin = 42;
-
-    if (px >= margin && px <= width - margin && py >= margin && py <= height - margin) {
-      return;
-    }
-
     const cx = width * 0.5;
     const cy = height * 0.5;
-    const angle = Math.atan2(py - cy, px - cx);
-    const cos = Math.cos(angle);
-    const sin = Math.sin(angle);
     const edgePadX = 36;
     const edgePadY = 90;
     const maxRx = Math.max(40, cx - edgePadX);
     const maxRy = Math.max(40, cy - edgePadY);
-    const tX = Math.abs(cos) > 0.001 ? maxRx / Math.abs(cos) : Infinity;
-    const tY = Math.abs(sin) > 0.001 ? maxRy / Math.abs(sin) : Infinity;
-    const t = Math.min(tX, tY);
 
-    const ax = Math.round(cx + cos * t);
-    const ay = Math.round(cy + sin * t);
+    for (const partnerH of allHamsters) {
+      if (!partnerH || partnerH === localH) continue;
 
-    ctx.save();
-    ctx.translate(ax, ay);
-    ctx.rotate(angle);
-    ctx.fillStyle = partnerH.downed ? '#ef4444' : '#38bdf8';
-    ctx.strokeStyle = '#0c1826';
-    ctx.lineWidth = 3;
-    ctx.beginPath();
-    ctx.moveTo(13, 0);
-    ctx.lineTo(-7, -9);
-    ctx.lineTo(-3, 0);
-    ctx.lineTo(-7, 9);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-    ctx.restore();
+      const px = (partnerH.x - camX) * zoom;
+      const py = (partnerH.y - camY) * zoom;
+      if (px >= margin && px <= width - margin && py >= margin && py <= height - margin) {
+        continue;
+      }
 
-    drawCoopBadge(
-      ctx,
-      ax,
-      ay - 12,
-      partnerH.downed ? 'ПОМОЩЬ!' : 'ДРУГ',
-      partnerH.downed ? '#ef4444' : '#38bdf8',
-      partnerH.downed ? '#fecaca' : '#bae6fd'
-    );
+      const slotStyle = getCoopSlotStyle(partnerH, false);
+      const angle = Math.atan2(py - cy, px - cx);
+      const cos = Math.cos(angle);
+      const sin = Math.sin(angle);
+      const tX = Math.abs(cos) > 0.001 ? maxRx / Math.abs(cos) : Infinity;
+      const tY = Math.abs(sin) > 0.001 ? maxRy / Math.abs(sin) : Infinity;
+      const t = Math.min(tX, tY);
+
+      const ax = Math.round(cx + cos * t);
+      const ay = Math.round(cy + sin * t);
+
+      ctx.save();
+      ctx.translate(ax, ay);
+      ctx.rotate(angle);
+      ctx.fillStyle = partnerH.downed ? '#ef4444' : slotStyle.ring;
+      ctx.strokeStyle = '#0c1826';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(13, 0);
+      ctx.lineTo(-7, -9);
+      ctx.lineTo(-3, 0);
+      ctx.lineTo(-7, 9);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+
+      drawCoopBadge(
+        ctx,
+        ax,
+        ay - 12,
+        partnerH.downed ? 'ПОМОЩЬ!' : slotStyle.label,
+        partnerH.downed ? '#ef4444' : slotStyle.ring,
+        partnerH.downed ? '#fecaca' : slotStyle.text
+      );
+    }
   }
 
   function drawMinimap(ctx, state, width) {
@@ -21555,25 +22749,29 @@ body.touch-active .hud-editor-panel {
       }
     }
 
-    const coopOn = Boolean(state.coop?.enabled && state.partnerHamster);
+    const allHamsters = getAllHamstersSafe(state);
+    const coopOn = Boolean(state.coop?.enabled && allHamsters.length > 1);
     const localH = HRUM.getLocalHamster?.(state) || state.hamster;
-    const partnerH = coopOn ? (localH === state.hamster ? state.partnerHamster : state.hamster) : null;
 
-    if (partnerH) {
-      const px = Math.round(originX + (partnerH.x / TILE_SIZE) * cellSize);
-      const py = Math.round(originY + (partnerH.y / TILE_SIZE) * cellSize);
+    for (const h of allHamsters) {
+      if (!h || h === localH) continue;
+      const slotStyle = getCoopSlotStyle(h, false);
+      const px = Math.round(originX + (h.x / TILE_SIZE) * cellSize);
+      const py = Math.round(originY + (h.y / TILE_SIZE) * cellSize);
       ctx.fillStyle = '#ffffff';
       ctx.fillRect(px - 3, py - 3, 6, 6);
-      ctx.fillStyle = '#38bdf8';
+      ctx.fillStyle = h.downed ? '#ef4444' : slotStyle.ring;
       ctx.fillRect(px - 2, py - 2, 4, 4);
     }
 
-    const hx = Math.round(originX + (localH.x / TILE_SIZE) * cellSize);
-    const hy = Math.round(originY + (localH.y / TILE_SIZE) * cellSize);
-    ctx.fillStyle = coopOn ? '#fef08a' : '#ffffff';
-    ctx.fillRect(hx - 3, hy - 3, 6, 6);
-    ctx.fillStyle = coopOn ? '#4ade80' : '#f97316';
-    ctx.fillRect(hx - 2, hy - 2, 4, 4);
+    if (localH) {
+      const hx = Math.round(originX + (localH.x / TILE_SIZE) * cellSize);
+      const hy = Math.round(originY + (localH.y / TILE_SIZE) * cellSize);
+      ctx.fillStyle = coopOn ? '#fef08a' : '#ffffff';
+      ctx.fillRect(hx - 3, hy - 3, 6, 6);
+      ctx.fillStyle = coopOn ? '#4ade80' : '#f97316';
+      ctx.fillRect(hx - 2, hy - 2, 4, 4);
+    }
 
     ctx.restore();
   }
@@ -21760,27 +22958,21 @@ body.touch-active .hud-editor-panel {
       });
     }
 
-    const coopEnabled = Boolean(state.coop?.enabled && state.partnerHamster);
+    const allHamsters = getAllHamstersSafe(state);
+    const coopEnabled = Boolean(state.coop?.enabled && allHamsters.length > 1);
     const localHamster = HRUM.getLocalHamster?.(state) || state.hamster;
 
-    drawables.push({
-      y: state.hamster.y,
-      draw: () =>
-        drawHamsterEntity(ctx, state.hamster, state.time, {
-          isP2: false,
-          coopEnabled,
-          isLocal: localHamster === state.hamster,
-        }),
-    });
-
-    if (coopEnabled && state.partnerHamster) {
+    for (const h of allHamsters) {
+      if (!h) continue;
+      const isP2 = h !== state.hamster;
+      const isLocal = localHamster === h;
       drawables.push({
-        y: state.partnerHamster.y,
+        y: h.y,
         draw: () =>
-          drawHamsterEntity(ctx, state.partnerHamster, state.time, {
-            isP2: true,
+          drawHamsterEntity(ctx, h, state.time, {
+            isP2,
             coopEnabled,
-            isLocal: localHamster === state.partnerHamster,
+            isLocal,
           }),
       });
     }
@@ -23007,11 +24199,15 @@ body.touch-active .hud-editor-panel {
     if (state.coop?.enabled && state.coop.role === 'host') {
       clearInput();
       const sess = HRUM.COOP?.getSession?.();
+      const guestsList = Array.isArray(sess?.guests) ? sess.guests : [];
+      const hasPartner = Boolean(sess?.partnerConnected || guestsList.length > 0);
       HRUM.startCoopEndlessHost?.(
         state,
         sfx,
         sess?.code || state.coop.roomCode || '',
-        sess?.partnerName || state.coop.partnerName || ''
+        hasPartner ? sess?.partnerName || state.coop.partnerName || 'Друг' : '',
+        hasPartner,
+        guestsList
       );
       applyTouchUiMode();
       syncHud(state);
@@ -23198,12 +24394,14 @@ body.touch-active .hud-editor-panel {
       const metaSpan = document.createElement('span');
       metaSpan.className = 'coop-room-item-meta';
       const hostName = room.hostName || 'Хост';
-      const isFull = Boolean(room.guestConnected || (room.players ?? 1) >= 2);
+      const maxPlayers = room.maxPlayers || 4;
+      const players = room.players ?? (room.guestConnected ? 2 : 1);
+      const isFull = players >= maxPlayers;
       const stateStr = room.started
         ? `В игре (волна ${room.wave || 1})`
         : isFull
-          ? '2/2 игрока'
-          : '1/2 • Свободно';
+          ? `${players}/${maxPlayers} • Полная`
+          : `${players}/${maxPlayers} • Свободно`;
       metaSpan.textContent = `${hostName} • ${stateStr}`;
 
       const ipSpan = document.createElement('span');
@@ -23422,7 +24620,8 @@ body.touch-active .hud-editor-panel {
       }
       const roomCode = String(data.code || sess?.code || cleanCode);
       const hostName = String(data.hostName || sess?.partnerName || 'Хост');
-      HRUM.startCoopEndlessGuest?.(state, sfx, roomCode, hostName);
+      const localPlayerId = sess?.localPlayerId || data.playerId || 'p2';
+      HRUM.startCoopEndlessGuest?.(state, sfx, roomCode, hostName, localPlayerId);
       if (data.started) {
         closeCoopLobby({ leave: false, showTitle: false });
         applyTouchUiMode();
@@ -23587,13 +24786,15 @@ body.touch-active .hud-editor-panel {
     if (!sess || !sess.active || sess.role !== 'host') return;
     closeCoopLobby({ leave: false, showTitle: false });
     clearInput();
-    const hasPartner = Boolean(sess.partnerConnected);
+    const guestsList = Array.isArray(sess.guests) ? sess.guests : [];
+    const hasPartner = Boolean(sess.partnerConnected || guestsList.length > 0);
     HRUM.startCoopEndlessHost?.(
       state,
       sfx,
       sess.code,
       hasPartner ? sess.partnerName || 'Друг' : '',
-      hasPartner
+      hasPartner,
+      guestsList
     );
     applyTouchUiMode();
     syncHud(state);
@@ -23632,7 +24833,8 @@ body.touch-active .hud-editor-panel {
       coopServerInputEl.value = String(resolvedServer);
     }
 
-    HRUM.startCoopEndlessGuest?.(state, sfx, sess.code, sess.partnerName || 'Хост');
+    const localPlayerId = sess?.localPlayerId || data.playerId || 'p2';
+    HRUM.startCoopEndlessGuest?.(state, sfx, sess.code, sess.partnerName || 'Хост', localPlayerId);
     if (data.started) {
       closeCoopLobby({ leave: false, showTitle: false });
       applyTouchUiMode();
@@ -23655,7 +24857,13 @@ body.touch-active .hud-editor-panel {
     const prevP2 = state.partnerHamster;
     const alreadySyncedMap = Boolean(prevMap && prevMapVer > 0);
 
-    HRUM.startCoopEndlessGuest?.(state, sfx, sess.code || 'P2P', sess.partnerName || 'Хост');
+    HRUM.startCoopEndlessGuest?.(
+      state,
+      sfx,
+      sess.code || 'P2P',
+      sess.partnerName || 'Хост',
+      sess.localPlayerId || 'p2'
+    );
     if (alreadySyncedMap) {
       state.map = prevMap;
       if (state.coop) {
@@ -23724,7 +24932,15 @@ body.touch-active .hud-editor-panel {
 
     // Существующая LAN-ветка (transport === 'lan' или не задан)
     if (sess.role === 'host') {
-      if (sess.partnerConnected) {
+      const guests = Array.isArray(sess.guests) ? sess.guests : [];
+      if (guests.length > 0) {
+        const names = guests.map((g) => g.name || g.playerId).join(', ');
+        const connectedText = `Подключено: ${1 + guests.length}/${sess.maxPlayers || 4} (${names}) — можно начинать!`;
+        if (coopStatusEl.textContent !== connectedText) {
+          coopStatusEl.textContent = connectedText;
+          coopStatusEl.classList.add('connected');
+        }
+      } else if (sess.partnerConnected) {
         const pName = sess.partnerName || 'Друг';
         const connectedText = `${pName} подключился! Можно начинать!`;
         if (coopStatusEl.textContent !== connectedText) {
@@ -23732,7 +24948,7 @@ body.touch-active .hud-editor-panel {
           coopStatusEl.classList.add('connected');
         }
       } else {
-        const waitText = 'Ждём подключения друга... (можно начать сразу)';
+        const waitText = 'Ждём подключения друзей... (можно начать сразу)';
         if (coopStatusEl.textContent !== waitText) {
           coopStatusEl.textContent = waitText;
           coopStatusEl.classList.remove('connected');
@@ -24993,6 +26209,18 @@ body.touch-active .hud-editor-panel {
       window.HRUM_DEBUG.jumpToBoss();
     } else if (sceneParam === 'cutscene' && window.HRUM_DEBUG?.triggerCutscene) {
       window.HRUM_DEBUG.triggerCutscene();
+    } else if (sceneParam === 'coop4') {
+      if (typeof window.HRUM_DEBUG?.demoCoop4 === 'function') {
+        window.HRUM_DEBUG.demoCoop4();
+      } else if (typeof window.HRUM_DEBUG?.demoCoop === 'function') {
+        window.HRUM_DEBUG.demoCoop();
+      } else {
+        HRUM.startCoopEndlessHost?.(state, sfx, 'DEMO', 'Игрок 2', true, [
+          { playerId: 'p2', name: 'Игрок 2' },
+          { playerId: 'p3', name: 'Игрок 3' },
+          { playerId: 'p4', name: 'Игрок 4' },
+        ]);
+      }
     } else if (sceneParam === 'coop') {
       if (typeof window.HRUM_DEBUG?.demoCoop === 'function') {
         window.HRUM_DEBUG.demoCoop();
