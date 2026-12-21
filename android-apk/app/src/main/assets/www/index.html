@@ -12930,6 +12930,7 @@ body.touch-active .hud-editor-panel {
   };
 
   let nextEntityId = 1;
+  let coopMapSeq = 0;
   const pendingCameraSnap = new WeakSet();
 
   let activeDebugState = null;
@@ -14036,7 +14037,6 @@ body.touch-active .hud-editor-panel {
     partnerConnected = false,
     initialGuests = []
   ) {
-    const prevVersion = state.coop?.mapVersion || 0;
     startEndlessGame(state, sfx);
     state.paused = false;
     if (state.hamster) {
@@ -14075,7 +14075,7 @@ body.touch-active .hud-editor-panel {
       guestInputs: {},
       playersCount: 1 + guestsList.length,
       maxPlayers: 4,
-      mapVersion: prevVersion + 1,
+      mapVersion: ++coopMapSeq,
       sfxQueue: [],
     };
 
@@ -14180,8 +14180,10 @@ body.touch-active .hud-editor-panel {
         typeof snap.name === 'string' ? snap.name : undefined
       );
 
-    const sx = typeof snap.x === 'number' ? snap.x : base.x;
-    const sy = typeof snap.y === 'number' ? snap.y : base.y;
+    const hasSnapPos = typeof snap.x === 'number' && typeof snap.y === 'number';
+    const hadServerPos = Boolean(existing && existing._hasServerPos);
+    const sx = hasSnapPos ? snap.x : base.x;
+    const sy = hasSnapPos ? snap.y : base.y;
     const svx = typeof snap.vx === 'number' ? snap.vx : 0;
     const svy = typeof snap.vy === 'number' ? snap.vy : 0;
 
@@ -14190,9 +14192,13 @@ body.touch-active .hud-editor-panel {
     base._netVx = svx;
     base._netVy = svy;
     base._netSnapAge = 0;
+    if (hasSnapPos) {
+      base._hasServerPos = true;
+    }
 
     const dist = Math.hypot(sx - base.x, sy - base.y);
-    if (!existing || dist >= 180) {
+    const needsInitialServerSnap = hasSnapPos && !hadServerPos;
+    if (!existing || needsInitialServerSnap || dist >= 180) {
       base.x = sx;
       base.y = sy;
     }
@@ -14399,6 +14405,7 @@ body.touch-active .hud-editor-panel {
 
     const isGuestRole = state.coop?.enabled && state.coop.role === 'guest';
     const localPid = state.coop?.localPlayerId || (isGuestRole ? 'p2' : 'p1');
+    let localSnappedFromPlaceholder = false;
 
     if (Array.isArray(snap.players) && snap.players.length > 0) {
       const existingById = new Map();
@@ -14409,12 +14416,13 @@ body.touch-active .hud-editor-panel {
       const p1Snap =
         snap.players.find((p) => p && p.playerId === 'p1') || snap.players[0];
       if (p1Snap) {
-        state.hamster = syncHamsterFromSnapshot(
-          existingById.get('p1') || state.hamster,
-          p1Snap,
-          'p1',
-          isGuestRole && localPid === 'p1'
-        );
+        const prevP1 = existingById.get('p1') || state.hamster;
+        const hadPos = Boolean(prevP1 && prevP1._hasServerPos);
+        const isLocal = isGuestRole && localPid === 'p1';
+        state.hamster = syncHamsterFromSnapshot(prevP1, p1Snap, 'p1', isLocal);
+        if (isLocal && !hadPos && state.hamster?._hasServerPos) {
+          localSnappedFromPlaceholder = true;
+        }
       }
 
       const nextCoop = [];
@@ -14422,14 +14430,26 @@ body.touch-active .hud-editor-panel {
         const pSnap = snap.players[i];
         if (!pSnap || pSnap === p1Snap || pSnap.playerId === 'p1') continue;
         const pid = pSnap.playerId || COOP_SLOT_ORDER[nextCoop.length] || `p${nextCoop.length + 2}`;
-        const synced = syncHamsterFromSnapshot(
-          existingById.get(pid) || null,
-          pSnap,
-          pid,
-          isGuestRole && localPid === pid
-        );
-        if (synced) nextCoop.push(synced);
+        const prevActor = existingById.get(pid) || null;
+        const hadPos = Boolean(prevActor && prevActor._hasServerPos);
+        const isLocal = isGuestRole && localPid === pid;
+        const synced = syncHamsterFromSnapshot(prevActor, pSnap, pid, isLocal);
+        if (synced) {
+          nextCoop.push(synced);
+          if (isLocal && !hadPos && synced._hasServerPos) {
+            localSnappedFromPlaceholder = true;
+          }
+        }
       }
+
+      // Race protection: never drop the guest's own local hamster if a snapshot arrives before host spawned it
+      if (isGuestRole && localPid !== 'p1' && !nextCoop.some((h) => h && h.playerId === localPid)) {
+        const preservedLocal = existingById.get(localPid);
+        if (preservedLocal) {
+          nextCoop.push(preservedLocal);
+        }
+      }
+
       state.coopHamsters = nextCoop;
       syncPartnerAlias(state);
       if (state.coop) {
@@ -14438,36 +14458,50 @@ body.touch-active .hud-editor-panel {
     } else {
       const p1Snap = snap.p1 || snap.hamster;
       if (p1Snap) {
-        state.hamster = syncHamsterFromSnapshot(
-          state.hamster,
-          p1Snap,
-          'p1',
-          isGuestRole && localPid === 'p1'
-        );
+        const hadPos = Boolean(state.hamster && state.hamster._hasServerPos);
+        const isLocal = isGuestRole && localPid === 'p1';
+        state.hamster = syncHamsterFromSnapshot(state.hamster, p1Snap, 'p1', isLocal);
+        if (isLocal && !hadPos && state.hamster?._hasServerPos) {
+          localSnappedFromPlaceholder = true;
+        }
       }
       const p2Snap = snap.p2 || snap.partnerHamster;
       if (p2Snap) {
+        const pid = p2Snap.playerId || 'p2';
         const prevP2 =
-          (state.coopHamsters || []).find((h) => h && h.playerId === (p2Snap.playerId || 'p2')) ||
+          (state.coopHamsters || []).find((h) => h && h.playerId === pid) ||
           state.partnerHamster;
-        const syncedP2 = syncHamsterFromSnapshot(
-          prevP2,
-          p2Snap,
-          p2Snap.playerId || 'p2',
-          isGuestRole && localPid === (p2Snap.playerId || 'p2')
-        );
-        state.coopHamsters = syncedP2 ? [syncedP2] : [];
+        const hadPos = Boolean(prevP2 && prevP2._hasServerPos);
+        const isLocal = isGuestRole && localPid === pid;
+        const syncedP2 = syncHamsterFromSnapshot(prevP2, p2Snap, pid, isLocal);
+        const nextCoop = syncedP2 ? [syncedP2] : [];
+        if (isGuestRole && localPid !== 'p1' && !nextCoop.some((h) => h && h.playerId === localPid)) {
+          const preservedLocal = (state.coopHamsters || []).find((h) => h && h.playerId === localPid);
+          if (preservedLocal) nextCoop.push(preservedLocal);
+        }
+        state.coopHamsters = nextCoop;
         syncPartnerAlias(state);
+        if (isLocal && !hadPos && syncedP2?._hasServerPos) {
+          localSnappedFromPlaceholder = true;
+        }
         if (state.coop) {
           state.coop.playersCount = 1 + state.coopHamsters.length;
         }
       } else if ('p2' in snap || 'partnerHamster' in snap) {
-        state.coopHamsters = [];
+        const preserved =
+          isGuestRole && localPid !== 'p1'
+            ? (state.coopHamsters || []).filter((h) => h && h.playerId === localPid)
+            : [];
+        state.coopHamsters = preserved;
         syncPartnerAlias(state);
         if (state.coop) {
-          state.coop.playersCount = 1;
+          state.coop.playersCount = 1 + state.coopHamsters.length;
         }
       }
+    }
+
+    if (localSnappedFromPlaceholder) {
+      pendingCameraSnap.add(state);
     }
 
     if (Array.isArray(snap.rats)) {
@@ -14545,7 +14579,11 @@ body.touch-active .hud-editor-panel {
     if (typeof snap.totalGrainsCollected === 'number') {
       state.totalGrainsCollected = snap.totalGrainsCollected;
     }
-    if (typeof snap.screen === 'string') state.screen = snap.screen;
+    if (payload.started === true) {
+      state.screen = snap.screen === 'gameover' ? 'gameover' : 'playing';
+    } else if (typeof snap.screen === 'string') {
+      state.screen = snap.screen;
+    }
     if (typeof snap.bannerText === 'string') state.bannerText = snap.bannerText;
     if (typeof snap.bannerSubtext === 'string') state.bannerSubtext = snap.bannerSubtext;
     if (typeof snap.bannerTimer === 'number') state.bannerTimer = snap.bannerTimer;
@@ -15197,13 +15235,30 @@ body.touch-active .hud-editor-panel {
     checkExitUnlock(state, sfx);
   }
 
+  function getInputExplicitAngle(input) {
+    if (!input) return null;
+    if (typeof input.aimAngle === 'number' && Number.isFinite(input.aimAngle)) {
+      return input.aimAngle;
+    }
+    if (typeof input.facingAngle === 'number' && Number.isFinite(input.facingAngle)) {
+      return input.facingAngle;
+    }
+    return null;
+  }
+
   function triggerClawAttackFor(state, actor, sfx, inputArg) {
     if (state.screen !== 'playing') return;
     const hamster = actor;
     if (!hamster || hamster.downed || hamster.stunTimer > 0) return;
     if (hamster.attackCooldown > 0) return;
 
-    applyAutoAim(state, inputArg ?? lastInputRef, hamster);
+    const effInput = inputArg ?? lastInputRef;
+    const explicitAngle = getInputExplicitAngle(effInput);
+    if (explicitAngle !== null) {
+      hamster.facingAngle = explicitAngle;
+      hamster.facingDir = angleToFacingDir(hamster.facingAngle);
+    }
+    applyAutoAim(state, effInput, hamster);
 
     const mult = getBuffMultiplier(hamster);
     const powered = hasBuff(hamster, 'attack');
@@ -15549,8 +15604,10 @@ body.touch-active .hud-editor-panel {
         dx /= len;
         dy /= len;
       } else {
-        dx = Math.cos(hamster.facingAngle);
-        dy = Math.sin(hamster.facingAngle);
+        const explicitAngle = getInputExplicitAngle(inp);
+        const angle = explicitAngle !== null ? explicitAngle : hamster.facingAngle;
+        dx = Math.cos(angle);
+        dy = Math.sin(angle);
       }
     }
 
@@ -15708,7 +15765,13 @@ body.touch-active .hud-editor-panel {
     if (!hamster || hamster.downed || hamster.stunTimer > 0) return false;
     if (hamster.cheekAmmo <= 0 || hamster.shootCooldown > 0) return false;
 
-    applyAutoAim(state, inputArg ?? lastInputRef, hamster);
+    const effInput = inputArg ?? lastInputRef;
+    const explicitAngle = getInputExplicitAngle(effInput);
+    if (explicitAngle !== null) {
+      hamster.facingAngle = explicitAngle;
+      hamster.facingDir = angleToFacingDir(hamster.facingAngle);
+    }
+    applyAutoAim(state, effInput, hamster);
 
     const mult = getBuffMultiplier(hamster);
     const fury = hasBuff(hamster, 'fury');
@@ -16360,6 +16423,13 @@ body.touch-active .hud-editor-panel {
       return;
     }
 
+    // Apply explicit aimAngle/facingAngle before dash & actions so remote guests dash/attack accurately
+    const explicitAngle = getInputExplicitAngle(input);
+    if (explicitAngle !== null) {
+      hamster.facingAngle = explicitAngle;
+      hamster.facingDir = angleToFacingDir(hamster.facingAngle);
+    }
+
     // Handle dash input
     if (input.dash && hamster.dashCooldown <= 0 && hamster.dashTimer <= 0) {
       triggerDashFor(state, hamster, input, sfx);
@@ -16444,8 +16514,8 @@ body.touch-active .hud-editor-panel {
     }
 
     // Aiming
-    if (typeof input.aimAngle === 'number' && Number.isFinite(input.aimAngle)) {
-      hamster.facingAngle = input.aimAngle;
+    if (explicitAngle !== null) {
+      hamster.facingAngle = explicitAngle;
       hamster.facingDir = angleToFacingDir(hamster.facingAngle);
     } else if (!isRemoteGuest && input.usingMouseAim) {
       updateHamsterMouseAim(state, input);
@@ -18366,6 +18436,14 @@ body.touch-active .hud-editor-panel {
       }
       return unlocked;
     },
+
+    getState() {
+      return activeDebugState;
+    },
+
+    getInput() {
+      return lastInputRef;
+    },
   };
 
   Object.assign(HRUM, {
@@ -18422,6 +18500,7 @@ body.touch-active .hud-editor-panel {
   const HRUM = (window.HRUM = window.HRUM || {});
 
   const STORAGE_KEY = 'hrum_coop_server';
+  const CLIENT_ID_STORAGE_KEY = 'hrum_coop_client_id';
   const FALLBACK_SERVER = 'http://192.168.0.104:5173';
   const SYNC_INTERVAL_LAN = 0.033; // ~30 Hz
   const SYNC_INTERVAL_P2P = 0.04; // 25 Hz
@@ -18445,6 +18524,36 @@ body.touch-active .hud-editor-panel {
   let inFlight = false;
   let lastSentMapVersion = -1;
   let lastRecvMapVersion = -1;
+  let memoryClientId = '';
+  let pendingImmediateHostSync = false;
+  let pendingImmediateState = null;
+  let pendingImmediateSfx = null;
+
+  function getClientId() {
+    if (memoryClientId) return memoryClientId;
+    try {
+      if (typeof window !== 'undefined' && window.sessionStorage) {
+        const existing = window.sessionStorage.getItem(CLIENT_ID_STORAGE_KEY);
+        if (existing && existing.trim()) {
+          memoryClientId = existing.trim();
+          return memoryClientId;
+        }
+      }
+    } catch {
+      // Ignore sessionStorage restrictions
+    }
+    const generated =
+      'c-' + Math.random().toString(36).slice(2) + '-' + Date.now().toString(36);
+    memoryClientId = generated;
+    try {
+      if (typeof window !== 'undefined' && window.sessionStorage) {
+        window.sessionStorage.setItem(CLIENT_ID_STORAGE_KEY, generated);
+      }
+    } catch {
+      // Ignore sessionStorage restrictions
+    }
+    return memoryClientId;
+  }
 
   // WebRTC P2P runtime state
   let p2pPc = null;
@@ -19588,7 +19697,7 @@ body.touch-active .hud-editor-panel {
 
     const triedBase = normalizeServerBase(serverBase || getDefaultServerBase());
     const directRes = await joinRoom(triedBase, cleanCode, guestName);
-    if (directRes && directRes.ok) {
+    if (directRes && (directRes.ok || directRes.status === 409)) {
       return directRes;
     }
 
@@ -19683,6 +19792,9 @@ body.touch-active .hud-editor-panel {
       inFlight = false;
       lastSentMapVersion = -1;
       lastRecvMapVersion = -1;
+      pendingImmediateHostSync = false;
+      pendingImmediateState = null;
+      pendingImmediateSfx = null;
     }
     return data;
   }
@@ -19693,6 +19805,35 @@ body.touch-active .hud-editor-panel {
     setServerBase(base);
     const cleanCode = String(code || '').trim();
     const cleanName = String(guestName || 'Гость').trim() || 'Гость';
+    const clientId = getClientId();
+
+    if (
+      session.active &&
+      session.role === 'guest' &&
+      session.transport === 'lan' &&
+      session.code &&
+      session.serverBase &&
+      (session.code !== cleanCode || session.serverBase !== base)
+    ) {
+      const prevBase = session.serverBase;
+      const prevCode = session.code;
+      const prevPid = session.localPlayerId || 'p2';
+      await fetchJson(
+        prevBase + '/api/coop/leave',
+        {
+          method: 'POST',
+          headers: PLAIN_HEADERS,
+          body: JSON.stringify({
+            code: prevCode,
+            role: 'guest',
+            playerId: prevPid,
+            clientId,
+          }),
+        },
+        1200
+      ).catch(() => {});
+    }
+
     const data = await fetchJson(base + '/api/coop/join', {
       method: 'POST',
       headers: PLAIN_HEADERS,
@@ -19700,6 +19841,7 @@ body.touch-active .hud-editor-panel {
         code: cleanCode,
         guestName: cleanName,
         skinId: getLocalEquippedSkinId(),
+        clientId,
       }),
     });
     if (data && data.ok) {
@@ -19726,6 +19868,9 @@ body.touch-active .hud-editor-panel {
       inFlight = false;
       lastSentMapVersion = -1;
       lastRecvMapVersion = -1;
+      pendingImmediateHostSync = false;
+      pendingImmediateState = null;
+      pendingImmediateSfx = null;
     }
     return data;
   }
@@ -19737,6 +19882,9 @@ body.touch-active .hud-editor-panel {
     inFlight = false;
     lastSentMapVersion = -1;
     lastRecvMapVersion = -1;
+    pendingImmediateHostSync = false;
+    pendingImmediateState = null;
+    pendingImmediateSfx = null;
 
     teardownP2P();
 
@@ -19748,6 +19896,7 @@ body.touch-active .hud-editor-panel {
           code: prev.code,
           role: prev.role,
           playerId: prev.localPlayerId || (prev.role === 'host' ? 'p1' : 'p2'),
+          clientId: getClientId(),
         }),
       }).catch(() => {});
     }
@@ -20048,21 +20197,25 @@ body.touch-active .hud-editor-panel {
         skinId,
       };
     }
-    return {
+    const packed = {
       up: Boolean(localInput.up),
       down: Boolean(localInput.down),
       left: Boolean(localInput.left),
       right: Boolean(localInput.right),
       moveX: compactNum2(localInput.moveX || 0),
       moveY: compactNum2(localInput.moveY || 0),
-      attack: Boolean(localInput.attack),
-      shoot: Boolean(localInput.shoot),
-      dash: Boolean(localInput.dash),
+      attack: Boolean(localInput.attack || localInput.attackQueued),
+      shoot: Boolean(localInput.shoot || localInput.shootQueued),
+      dash: Boolean(localInput.dash || localInput.dashQueued),
       facingAngle: compactNum2(localInput.facingAngle || 0),
       usingMouseAim: Boolean(localInput.usingMouseAim),
       autoAim: Boolean(localInput.autoAim),
       skinId,
     };
+    localInput.attackQueued = false;
+    localInput.shootQueued = false;
+    localInput.dashQueued = false;
+    return packed;
   }
 
   // === Unified Sync Tick (Supports both WebRTC P2P and LAN HTTP) ===
@@ -20112,7 +20265,7 @@ body.touch-active .hud-editor-panel {
             ? state.coop.mapVersion
             : 0;
 
-        if (started && state && state.map && mapVersion !== lastSentMapVersion) {
+        if (started && state && state.map && mapVersion > 0 && mapVersion !== lastSentMapVersion) {
           if (sendP2PMapChunks(mapVersion, buildMapPayload(state.map))) {
             lastSentMapVersion = mapVersion;
           }
@@ -20123,7 +20276,7 @@ body.touch-active .hud-editor-panel {
             type: 'snap',
             started,
             wave,
-            snapshot: buildHostSnapshot(state),
+            snapshot: started ? buildHostSnapshot(state) : null,
           });
         }
         return;
@@ -20169,7 +20322,7 @@ body.touch-active .hud-editor-panel {
           : 0;
 
       const shouldSendMap = Boolean(
-        state && state.map && mapVersion !== lastSentMapVersion
+        started && state && state.map && mapVersion > 0 && mapVersion !== lastSentMapVersion
       );
 
       const payload = {
@@ -20177,7 +20330,7 @@ body.touch-active .hud-editor-panel {
         started,
         wave,
         mapVersion,
-        snapshot: state ? buildHostSnapshot(state) : null,
+        snapshot: started && state ? buildHostSnapshot(state) : null,
       };
       if (shouldSendMap) {
         payload.mapData = buildMapPayload(state.map);
@@ -20269,6 +20422,17 @@ body.touch-active .hud-editor-panel {
         })
         .finally(() => {
           inFlight = false;
+          if (pendingImmediateHostSync) {
+            const nextState = pendingImmediateState;
+            const nextSfx = pendingImmediateSfx;
+            pendingImmediateHostSync = false;
+            pendingImmediateState = null;
+            pendingImmediateSfx = null;
+            if (session.active && session.transport === 'lan' && session.role === 'host') {
+              syncAccum = SYNC_INTERVAL_LAN;
+              tickSync(nextState, null, SYNC_INTERVAL_LAN, nextSfx);
+            }
+          }
         });
       return;
     }
@@ -20280,6 +20444,7 @@ body.touch-active .hud-editor-panel {
         playerId: session.localPlayerId || 'p2',
         guestName: session.localName || 'Игрок 2',
         skinId: localSkin,
+        clientId: getClientId(),
         lastMapVersion: lastRecvMapVersion,
         input: buildGuestInput(localInput),
       };
@@ -20330,9 +20495,6 @@ body.touch-active .hud-editor-panel {
           if (typeof data.maxPlayers === 'number') {
             session.maxPlayers = data.maxPlayers;
           }
-          if (data.mapData && typeof data.mapVersion === 'number') {
-            lastRecvMapVersion = data.mapVersion;
-          }
 
           if (state && state.coop) {
             state.coop.localPlayerId = session.localPlayerId;
@@ -20344,8 +20506,13 @@ body.touch-active .hud-editor-panel {
             state.coop.error = '';
           }
 
-          if (typeof HRUM.applyCoopSnapshot === 'function') {
-            invokeApplyCoopSnapshot(state, data, sfx);
+          if ((data.started === true || session.started === true) && (data.mapData || data.snapshot)) {
+            if (data.mapData && typeof data.mapVersion === 'number') {
+              lastRecvMapVersion = data.mapVersion;
+            }
+            if (typeof HRUM.applyCoopSnapshot === 'function') {
+              invokeApplyCoopSnapshot(state, data, sfx);
+            }
           }
         })
         .finally(() => {
@@ -20354,11 +20521,27 @@ body.touch-active .hud-editor-panel {
     }
   }
 
+  function sendHostSyncNow(state, sfx) {
+    if (!session.active || session.transport !== 'lan' || session.role !== 'host') {
+      return;
+    }
+    syncAccum = SYNC_INTERVAL_LAN;
+    lastSentMapVersion = -1;
+    if (inFlight) {
+      pendingImmediateHostSync = true;
+      pendingImmediateState = state;
+      pendingImmediateSfx = sfx;
+      return;
+    }
+    tickSync(state, null, SYNC_INTERVAL_LAN, sfx);
+  }
+
   HRUM.COOP = {
     // LAN HTTP API
     getLocalOriginBase,
     getDefaultServerBase,
     setServerBase,
+    getClientId,
     fetchInfo,
     discoverRooms,
     resolveRoomByCode,
@@ -20368,6 +20551,7 @@ body.touch-active .hud-editor-panel {
     leaveRoom,
     getSession,
     tickSync,
+    sendHostSyncNow,
     // WebRTC P2P API (Mode A: 4-digit code via server signal proxy / ntfy.sh)
     createP2PRoom,
     joinP2PRoom,
@@ -23440,6 +23624,9 @@ body.touch-active .hud-editor-panel {
     attack: false,
     shoot: false,
     dash: false,
+    attackQueued: false,
+    shootQueued: false,
+    dashQueued: false,
     mouseX: 0,
     mouseY: 0,
     facingAngle: 0,
@@ -24113,8 +24300,8 @@ body.touch-active .hud-editor-panel {
         }
       }
     };
-    btn.addEventListener('touchend', endTouch, { passive: false });
-    btn.addEventListener('touchcancel', endTouch, { passive: false });
+    window.addEventListener('touchend', endTouch, { passive: false });
+    window.addEventListener('touchcancel', endTouch, { passive: false });
 
     btn.addEventListener('mousedown', (e) => {
       if (state.screen !== 'playing' || pauseMenuOpen || coopLobbyOpen || skinsModalOpen || hudEditorOpen || e.button !== 0) return;
@@ -24138,6 +24325,7 @@ body.touch-active .hud-editor-panel {
     btnTouchClawEl,
     () => {
       input.attack = true;
+      input.attackQueued = true;
       triggerClawAttack(state, sfx);
     },
     () => {
@@ -24149,6 +24337,7 @@ body.touch-active .hud-editor-panel {
     btnTouchGunEl,
     () => {
       input.shoot = true;
+      input.shootQueued = true;
       HRUM.triggerSeedShot?.(state, sfx);
     },
     () => {
@@ -24160,6 +24349,7 @@ body.touch-active .hud-editor-panel {
     btnTouchDashEl,
     () => {
       input.dash = true;
+      input.dashQueued = true;
       triggerDash(state, input, sfx);
     },
     () => {
@@ -24177,6 +24367,9 @@ body.touch-active .hud-editor-panel {
     input.attack = false;
     input.shoot = false;
     input.dash = false;
+    input.attackQueued = false;
+    input.shootQueued = false;
+    input.dashQueued = false;
     resetJoystick();
   }
 
@@ -24289,6 +24482,7 @@ body.touch-active .hud-editor-panel {
   let lastLobbyPollMs = 0;
   let lastAutoDiscoverMs = 0;
   let coopDiscoverInFlight = false;
+  let coopJoinInFlight = false;
   let lastDiscoveredRooms = [];
   let cachedHostLanUrl = '';
 
@@ -24444,10 +24638,19 @@ body.touch-active .hud-editor-panel {
       return;
     }
 
+    const activeSess = HRUM.COOP?.getSession?.();
+
     for (const room of rooms) {
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'coop-room-item';
+
+      const isOwnRoom = Boolean(
+        activeSess?.active &&
+          activeSess.role === 'host' &&
+          room.isLocal !== false &&
+          String(room.code) === String(activeSess.code)
+      );
 
       const codeSpan = document.createElement('span');
       codeSpan.className = 'coop-room-item-code';
@@ -24468,15 +24671,24 @@ body.touch-active .hud-editor-panel {
 
       const ipSpan = document.createElement('span');
       ipSpan.className = 'coop-room-item-ip';
-      ipSpan.textContent = room.isLocal === false && room.ip ? String(room.ip) : 'Этот телефон';
+      ipSpan.textContent = isOwnRoom
+        ? 'Ваша комната'
+        : room.isLocal === false && room.ip
+          ? String(room.ip)
+          : 'Этот телефон';
 
       btn.append(codeSpan, metaSpan, ipSpan);
-      btn.addEventListener('click', () => {
-        if (room.code) {
-          coopCodeInputEl.value = String(room.code);
-          void joinCoopByCode(String(room.code), room.serverBase || '');
-        }
-      });
+      if (isOwnRoom) {
+        btn.disabled = true;
+        btn.classList.add('own-room');
+      } else {
+        btn.addEventListener('click', () => {
+          if (room.code) {
+            coopCodeInputEl.value = String(room.code);
+            void joinCoopByCode(String(room.code), room.serverBase || '');
+          }
+        });
+      }
       coopRoomsListEl.append(btn);
     }
   }
@@ -24685,9 +24897,7 @@ body.touch-active .hud-editor-panel {
       const localPlayerId = sess?.localPlayerId || data.playerId || 'p2';
       HRUM.startCoopEndlessGuest?.(state, sfx, roomCode, hostName, localPlayerId);
       if (data.started) {
-        closeCoopLobby({ leave: false, showTitle: false });
-        applyTouchUiMode();
-        syncHud(state);
+        enterLanGuestGame(sess);
       } else {
         state.screen = 'title';
         setCoopTab('lan', { clearMsg: false, triggerDiscover: false });
@@ -24720,6 +24930,7 @@ body.touch-active .hud-editor-panel {
       hasPartner ? sess.partnerName || 'Друг' : '',
       hasPartner
     );
+    HRUM.COOP?.sendHostSyncNow?.(state, sfx);
     applyTouchUiMode();
     syncHud(state);
   }
@@ -24858,60 +25069,74 @@ body.touch-active .hud-editor-panel {
       hasPartner,
       guestsList
     );
+    HRUM.COOP?.sendHostSyncNow?.(state, sfx);
+    applyTouchUiMode();
+    syncHud(state);
+  }
+
+  function enterLanGuestGame(sess) {
+    state.screen = 'playing';
+    closeCoopLobby({ leave: false, showTitle: false });
+    hudCache.screen = null;
+    screenTitleEl.classList.add('hidden');
+    hudEl.classList.remove('hidden');
     applyTouchUiMode();
     syncHud(state);
   }
 
   async function joinCoopByCode(rawCode, explicitServerBase = '') {
-    if (!HRUM.COOP) return;
+    if (!HRUM.COOP || coopJoinInFlight) return;
     const cleanCode = String(rawCode || '').trim();
     if (!cleanCode) {
       setCoopLobbyMsg('Введи 4-значный код комнаты', 'error');
       return;
     }
 
-    const explicit = String(explicitServerBase || '').trim();
-    const serverUrl = explicit || getCoopServerInputValue();
-    if (explicit) {
-      coopServerInputEl.value = explicit;
-    }
-
-    setCoopLobbyMsg(`Подключаемся к комнате #${cleanCode}...`, '');
-    const data = explicit
-      ? await HRUM.COOP.joinRoom(explicit, cleanCode, 'Друг')
-      : typeof HRUM.COOP.joinRoomSmart === 'function'
-        ? await HRUM.COOP.joinRoomSmart(serverUrl, cleanCode, 'Друг')
-        : await HRUM.COOP.joinRoom(serverUrl, cleanCode, 'Друг');
-    if (!coopLobbyOpen) return;
-
-    if (!data || !data.ok) {
-      if (data && data.apIsolated === true && data.error) {
-        setCoopLobbyMsg(String(data.error), 'error');
-      } else {
-        setCoopLobbyMsg(data?.error || 'Не удалось войти в комнату', 'error');
+    coopJoinInFlight = true;
+    try {
+      const explicit = String(explicitServerBase || '').trim();
+      const serverUrl = explicit || getCoopServerInputValue();
+      if (explicit) {
+        coopServerInputEl.value = explicit;
       }
-      return;
-    }
 
-    const sess = HRUM.COOP.getSession();
-    const resolvedServer = sess?.serverBase || data.serverBase || serverUrl;
-    if (resolvedServer) {
-      coopServerInputEl.value = String(resolvedServer);
-    }
+      setCoopLobbyMsg(`Подключаемся к комнате #${cleanCode}...`, '');
+      const data = explicit
+        ? await HRUM.COOP.joinRoom(explicit, cleanCode, 'Друг')
+        : typeof HRUM.COOP.joinRoomSmart === 'function'
+          ? await HRUM.COOP.joinRoomSmart(serverUrl, cleanCode, 'Друг')
+          : await HRUM.COOP.joinRoom(serverUrl, cleanCode, 'Друг');
+      if (!coopLobbyOpen) return;
 
-    const localPlayerId = sess?.localPlayerId || data.playerId || 'p2';
-    HRUM.startCoopEndlessGuest?.(state, sfx, sess.code, sess.partnerName || 'Хост', localPlayerId);
-    if (data.started) {
-      closeCoopLobby({ leave: false, showTitle: false });
-      applyTouchUiMode();
-      syncHud(state);
-    } else {
-      // Оставляем лобби открытым, пока хост не нажмёт «Начать игру»
-      state.screen = 'title';
-      setCoopLobbyMsg(
-        `Вы в комнате #${sess.code}! Ждём, пока хост нажмёт «НАЧАТЬ ИГРУ»...`,
-        'ok'
-      );
+      if (!data || !data.ok) {
+        if (data && data.apIsolated === true && data.error) {
+          setCoopLobbyMsg(String(data.error), 'error');
+        } else {
+          setCoopLobbyMsg(data?.error || 'Не удалось войти в комнату', 'error');
+        }
+        return;
+      }
+
+      const sess = HRUM.COOP.getSession();
+      const resolvedServer = sess?.serverBase || data.serverBase || serverUrl;
+      if (resolvedServer) {
+        coopServerInputEl.value = String(resolvedServer);
+      }
+
+      const localPlayerId = sess?.localPlayerId || data.playerId || 'p2';
+      HRUM.startCoopEndlessGuest?.(state, sfx, sess.code, sess.partnerName || 'Хост', localPlayerId);
+      if (data.started) {
+        enterLanGuestGame(sess);
+      } else {
+        // Оставляем лобби открытым, пока хост не нажмёт «Начать игру»
+        state.screen = 'title';
+        setCoopLobbyMsg(
+          `Вы в комнате #${sess.code}! Ждём, пока хост нажмёт «НАЧАТЬ ИГРУ»...`,
+          'ok'
+        );
+      }
+    } finally {
+      coopJoinInFlight = false;
     }
   }
 
@@ -24921,7 +25146,8 @@ body.touch-active .hud-editor-panel {
     const prevMapVer = state.coop?.mapVersion || 0;
     const prevP1 = state.hamster;
     const prevP2 = state.partnerHamster;
-    const alreadySyncedMap = Boolean(prevMap && prevMapVer > 0);
+    const prevCoopHamsters = state.coopHamsters;
+    const alreadySyncedMap = Boolean(prevMap && prevMap.width && prevMapVer > 0);
 
     HRUM.startCoopEndlessGuest?.(
       state,
@@ -24937,9 +25163,16 @@ body.touch-active .hud-editor-panel {
       }
       if (prevP1) state.hamster = prevP1;
       if (prevP2) state.partnerHamster = prevP2;
+      if (prevCoopHamsters && typeof prevCoopHamsters === 'object') {
+        state.coopHamsters = prevCoopHamsters;
+      }
     }
 
+    state.screen = 'playing';
     closeCoopLobby({ leave: false, showTitle: false });
+    hudCache.screen = null;
+    screenTitleEl.classList.add('hidden');
+    hudEl.classList.remove('hidden');
     applyTouchUiMode();
     syncHud(state);
   }
@@ -25000,6 +25233,8 @@ body.touch-active .hud-editor-panel {
     if (sess.role === 'host') {
       const guests = Array.isArray(sess.guests) ? sess.guests : [];
       if (guests.length > 0) {
+        coopHostBoxEl.classList.remove('hidden');
+        btnCoopStartEl.classList.remove('hidden');
         const names = guests.map((g) => g.name || g.playerId).join(', ');
         const connectedText = `Подключено: ${1 + guests.length}/${sess.maxPlayers || 4} (${names}) — можно начинать!`;
         if (coopStatusEl.textContent !== connectedText) {
@@ -25007,6 +25242,8 @@ body.touch-active .hud-editor-panel {
           coopStatusEl.classList.add('connected');
         }
       } else if (sess.partnerConnected) {
+        coopHostBoxEl.classList.remove('hidden');
+        btnCoopStartEl.classList.remove('hidden');
         const pName = sess.partnerName || 'Друг';
         const connectedText = `${pName} подключился! Можно начинать!`;
         if (coopStatusEl.textContent !== connectedText) {
@@ -25027,10 +25264,8 @@ body.touch-active .hud-editor-panel {
       if (sess.error) {
         setCoopLobbyMsg(sess.error, 'error');
       }
-      if (sess.started || state.screen === 'playing') {
-        closeCoopLobby({ leave: false, showTitle: false });
-        applyTouchUiMode();
-        syncHud(state);
+      if (sess.started === true && ((state.coop?.mapVersion || 0) > 0 || state.screen === 'playing')) {
+        enterLanGuestGame(sess);
       }
     }
   }
@@ -25400,26 +25635,35 @@ body.touch-active .hud-editor-panel {
       case 'Space':
       case 'KeyJ':
         input.attack = true;
-        if (!e.repeat && state.screen === 'playing') {
-          updateHamsterMouseAim(state, input);
-          triggerClawAttack(state, sfx);
+        if (state.screen === 'playing') {
+          input.attackQueued = true;
+          if (!e.repeat) {
+            updateHamsterMouseAim(state, input);
+            triggerClawAttack(state, sfx);
+          }
         }
         break;
       case 'KeyF':
       case 'KeyE':
         input.shoot = true;
-        if (!e.repeat && state.screen === 'playing') {
-          updateHamsterMouseAim(state, input);
-          HRUM.triggerSeedShot?.(state, sfx);
+        if (state.screen === 'playing') {
+          input.shootQueued = true;
+          if (!e.repeat) {
+            updateHamsterMouseAim(state, input);
+            HRUM.triggerSeedShot?.(state, sfx);
+          }
         }
         break;
       case 'ShiftLeft':
       case 'ShiftRight':
       case 'KeyK':
         input.dash = true;
-        if (!e.repeat && state.screen === 'playing') {
-          updateHamsterMouseAim(state, input);
-          triggerDash(state, input, sfx);
+        if (state.screen === 'playing') {
+          input.dashQueued = true;
+          if (!e.repeat) {
+            updateHamsterMouseAim(state, input);
+            triggerDash(state, input, sfx);
+          }
         }
         break;
       case 'Minus':
@@ -25503,9 +25747,11 @@ body.touch-active .hud-editor-panel {
 
     if (e.button === 0) {
       input.attack = true;
+      input.attackQueued = true;
       triggerClawAttack(state, sfx);
     } else if (e.button === 2) {
       input.shoot = true;
+      input.shootQueued = true;
       HRUM.triggerSeedShot?.(state, sfx);
     }
   });
