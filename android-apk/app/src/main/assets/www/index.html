@@ -1569,6 +1569,74 @@ kbd {
   background: #142d1a;
 }
 
+/* Панель масштаба камеры (под миникартой справа) */
+.zoom-controls {
+  position: absolute;
+  top: 162px;
+  right: max(14px, env(safe-area-inset-right));
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 6px;
+  pointer-events: auto;
+  z-index: 12;
+}
+
+.zoom-btn {
+  width: 28px;
+  height: 28px;
+  display: grid;
+  place-items: center;
+  font-family: var(--font-pixel);
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 1;
+  color: #fef08a;
+  background: #23160f;
+  border: 2px solid var(--border-gold);
+  box-shadow: 0 2px 0 #0a0503;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.zoom-btn:hover {
+  background: #382317;
+  color: #ffffff;
+}
+
+.zoom-btn:active {
+  transform: translateY(1px);
+  box-shadow: 0 1px 0 #0a0503;
+}
+
+.zoom-val {
+  min-width: 44px;
+  text-align: center;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text-soft);
+  text-shadow: 1px 1px 0 #000000;
+  user-select: none;
+}
+
+body.touch-active .zoom-controls {
+  top: 162px;
+  right: max(14px, env(safe-area-inset-right));
+  gap: 4px;
+  padding: 3px 5px;
+}
+
+body.touch-active .zoom-btn {
+  width: 30px;
+  height: 30px;
+  font-size: 18px;
+}
+
+body.touch-active .zoom-val {
+  min-width: 40px;
+  font-size: 11px;
+}
+
 /* ==================== ANDROID СЕНСОРНОЕ УПРАВЛЕНИЕ ==================== */
 
 .touch-controls {
@@ -2255,6 +2323,29 @@ body.touch-active .boss-status {
         <!-- Левый верхний угол: текущий уровень / волна -->
         <div id="level-badge" class="px-panel hud-level-corner">
           УР 1/5 • Верхняя норка
+        </div>
+
+        <!-- Управление масштабом камеры (под миникартой) -->
+        <div id="zoom-controls" class="px-panel zoom-controls" aria-label="Масштаб камеры">
+          <button
+            id="btn-zoom-out"
+            class="zoom-btn"
+            type="button"
+            title="Отдалить камеру (-)"
+            aria-label="Отдалить камеру"
+          >
+            −
+          </button>
+          <span id="zoom-val" class="zoom-val">100%</span>
+          <button
+            id="btn-zoom-in"
+            class="zoom-btn"
+            type="button"
+            title="Приблизить камеру (+)"
+            aria-label="Приблизить камеру"
+          >
+            +
+          </button>
         </div>
 
         <!-- Верхний центр: универсальный босс-бар (Крысиный Король / Крот) + баннер -->
@@ -11159,8 +11250,70 @@ body.touch-active .boss-status {
   const CAMERA_ZOOM_DEFAULT = 1.45;
   const CAMERA_ZOOM_BOSS = 1.28;
   const CAMERA_ZOOM_ENDLESS = 1.34;
+  const CAMERA_ZOOM_STORAGE_KEY = 'hrum_camera_zoom';
+  const CAMERA_USER_ZOOM_MIN = 0.55;
+  const CAMERA_USER_ZOOM_MAX = 1.75;
   const DIRT_GRAVITY = 720;
   const ENDLESS_STORAGE_KEY = 'hrum_endless_best';
+
+  function loadUserZoom() {
+    try {
+      const raw = window.localStorage?.getItem(CAMERA_ZOOM_STORAGE_KEY);
+      if (raw !== null && raw !== '') {
+        const parsed = Number(raw);
+        if (Number.isFinite(parsed)) {
+          return Math.max(CAMERA_USER_ZOOM_MIN, Math.min(CAMERA_USER_ZOOM_MAX, parsed));
+        }
+      }
+    } catch {
+      // Ignore storage errors
+    }
+    return 1.0;
+  }
+
+  function saveUserZoom(scale) {
+    try {
+      window.localStorage?.setItem(
+        CAMERA_ZOOM_STORAGE_KEY,
+        String(Math.round(scale * 100) / 100)
+      );
+    } catch {
+      // Ignore storage errors
+    }
+  }
+
+  function getAutoViewportZoomFactor(canvasWidth, canvasHeight) {
+    const minDim = Math.min(canvasWidth || 0, canvasHeight || 0);
+    if (minDim > 0 && minDim < 560) {
+      const ratio = Math.min(canvasWidth / 1080, canvasHeight / 580);
+      return Math.max(0.58, Math.min(1.0, ratio));
+    }
+    return 1.0;
+  }
+
+  function getUserZoom(state) {
+    const val = Number(state?.camera?.userZoom);
+    if (Number.isFinite(val)) {
+      return Math.max(CAMERA_USER_ZOOM_MIN, Math.min(CAMERA_USER_ZOOM_MAX, val));
+    }
+    return 1.0;
+  }
+
+  function setUserZoom(state, nextScale) {
+    const clamped = Math.max(
+      CAMERA_USER_ZOOM_MIN,
+      Math.min(CAMERA_USER_ZOOM_MAX, Math.round((Number(nextScale) || 1) * 100) / 100)
+    );
+    if (state?.camera) {
+      state.camera.userZoom = clamped;
+    }
+    saveUserZoom(clamped);
+    return clamped;
+  }
+
+  function adjustUserZoom(state, delta) {
+    return setUserZoom(state, getUserZoom(state) + (Number(delta) || 0));
+  }
 
   const RAT_TEMPLATES = {
     hunter: {
@@ -12013,11 +12166,13 @@ body.touch-active .boss-status {
       ratsDefeated: 0,
       exitUnlocked: false,
       bossDefeated: false,
+      grainRespawnTimer: 0,
       camera: {
         x: map.spawn.x - 480 / CAMERA_ZOOM_DEFAULT,
         y: map.spawn.y - 320 / CAMERA_ZOOM_DEFAULT,
         shake: 0,
         zoom: CAMERA_ZOOM_DEFAULT,
+        userZoom: loadUserZoom(),
       },
       hitstop: 0,
       muted: sfx.isMuted(),
@@ -12101,6 +12256,7 @@ body.touch-active .boss-status {
     state.grainsCollectedThisLevel = 0;
     state.exitUnlocked = false;
     state.bossDefeated = false;
+    state.grainRespawnTimer = 0;
     state.hitstop = 0;
     state.camera.shake = 0;
     state.camera.zoom = CAMERA_ZOOM_DEFAULT;
@@ -12150,22 +12306,7 @@ body.touch-active .boss-status {
     state.bannerTimer = 0;
   }
 
-  function startCoopEndlessHost(state, sfx, roomCode = '', partnerName = '') {
-    const prevVersion = state.coop?.mapVersion || 0;
-    startEndlessGame(state, sfx);
-    state.paused = false;
-    state.coop = {
-      enabled: true,
-      role: 'host',
-      roomCode: String(roomCode || ''),
-      localPlayerId: 'p1',
-      partnerConnected: Boolean(partnerName),
-      partnerName: String(partnerName || ''),
-      guestInput: null,
-      mapVersion: prevVersion + 1,
-      sfxQueue: [],
-    };
-
+  function spawnPartnerHamster(state) {
     // Place P2 partner +64px right of P1 (or nearest walkable tile around P1)
     let px = state.hamster.x + 64;
     let py = state.hamster.y;
@@ -12198,8 +12339,39 @@ body.touch-active .boss-status {
     partner.downed = false;
     partner.reviveProgress = 0;
     state.partnerHamster = partner;
-
     HRUM.revealAround(state.map, partner.x, partner.y, 18);
+    return partner;
+  }
+
+  function startCoopEndlessHost(
+    state,
+    sfx,
+    roomCode = '',
+    partnerName = '',
+    partnerConnected = false
+  ) {
+    const prevVersion = state.coop?.mapVersion || 0;
+    const isConnected = Boolean(partnerConnected);
+    startEndlessGame(state, sfx);
+    state.paused = false;
+    state.coop = {
+      enabled: true,
+      role: 'host',
+      roomCode: String(roomCode || ''),
+      localPlayerId: 'p1',
+      partnerConnected: isConnected,
+      partnerName: isConnected ? String(partnerName || 'Друг') : '',
+      guestInput: null,
+      mapVersion: prevVersion + 1,
+      sfxQueue: [],
+    };
+
+    if (isConnected) {
+      spawnPartnerHamster(state);
+    } else {
+      state.partnerHamster = null;
+    }
+
     pendingCameraSnap.add(state);
     activeDebugState = state;
     activeDebugSfx = sfx;
@@ -12617,6 +12789,7 @@ body.touch-active .boss-status {
     state.exitUnlocked = false;
     state.bossDefeated = false;
     state.moleDefeated = false;
+    state.grainRespawnTimer = 0;
     state.hitstop = 0;
     state.lowHpIntensity = 0;
     state.heartbeatTimer = 0;
@@ -15141,20 +15314,24 @@ body.touch-active .boss-status {
   }
 
   function updateCamera(state, dt, canvasWidth, canvasHeight) {
-    let targetZoom = CAMERA_ZOOM_DEFAULT;
-    if (state.screen === 'playing') {
-      if (state.boss?.active) {
-        targetZoom = CAMERA_ZOOM_BOSS;
-      } else if (state.mode === 'endless' || state.mole?.active) {
-        targetZoom = CAMERA_ZOOM_ENDLESS;
-      }
-    }
+    const modeBase =
+      state.screen === 'playing'
+        ? state.boss?.active
+          ? CAMERA_ZOOM_BOSS
+          : state.mode === 'endless' || state.mole?.active
+            ? CAMERA_ZOOM_ENDLESS
+            : CAMERA_ZOOM_DEFAULT
+        : CAMERA_ZOOM_DEFAULT;
 
-    const currentZoom = state.camera.zoom || CAMERA_ZOOM_DEFAULT;
+    const autoScale = getAutoViewportZoomFactor(canvasWidth, canvasHeight);
+    const userZoom = getUserZoom(state);
+    const targetZoom = clamp(modeBase * autoScale * userZoom, 0.52, 2.2);
+
+    const currentZoom = state.camera.zoom || targetZoom;
     if (pendingCameraSnap.has(state)) {
       state.camera.zoom = targetZoom;
     } else {
-      const zoomBlend = 1 - Math.exp(-4.5 * dt);
+      const zoomBlend = 1 - Math.exp(-5.0 * dt);
       state.camera.zoom = currentZoom + (targetZoom - currentZoom) * zoomBlend;
     }
 
@@ -15260,6 +15437,167 @@ body.touch-active .boss-status {
     }
   }
 
+  function syncCoopPartnerPresence(state, sfx) {
+    if (!state.coop?.enabled || state.coop.role !== 'host') return;
+    if (state.coop.partnerConnected && !state.partnerHamster) {
+      const p = spawnPartnerHamster(state);
+      spawnParticles(state, p.x, p.y, 18, '#7dd3fc', {
+        speedMin: 45,
+        speedMax: 160,
+        sizeMin: 2.5,
+        sizeMax: 5.5,
+        lifeMin: 0.25,
+        lifeMax: 0.6,
+      });
+      state.bannerText = 'ДРУГ ПОДКЛЮЧИЛСЯ!';
+      state.bannerSubtext = 'Снежно-голубой хомячок в бою!';
+      state.bannerTimer = 2.6;
+      sfx?.playBuffPickup?.();
+      pushCoopSfx(state, 'buff');
+    } else if (!state.coop.partnerConnected && state.partnerHamster) {
+      const px = state.partnerHamster.x;
+      const py = state.partnerHamster.y;
+      spawnParticles(state, px, py, 14, '#7dd3fc', {
+        speedMin: 35,
+        speedMax: 120,
+        sizeMin: 2.5,
+        sizeMax: 5,
+        lifeMin: 0.22,
+        lifeMax: 0.5,
+      });
+      spawnFloatingText(state, px, py - 24, 'Друг вышел', '#bae6fd', 1.0, 1.2);
+      state.partnerHamster = null;
+      state.coop.guestInput = null;
+    }
+  }
+
+  function pickRespawnGrainKind(allowBuff, endlessBias) {
+    if (allowBuff) {
+      return pickRandom(BUFF_GRAINS);
+    }
+    if (endlessBias) {
+      // Slightly more corn & nuts in boss arenas and endless mode for healing + ammo
+      const pool = ['sunflower', 'oat', 'corn', 'corn', 'nut', 'nut'];
+      return pickRandom(pool);
+    }
+    return pickRandom(NORMAL_GRAINS);
+  }
+
+  function updateArenaGrainRespawn(state, dt) {
+    if (state.screen !== 'playing' || !state.map) return;
+
+    const isEndless = state.mode === 'endless';
+    const isBossFight =
+      state.mode === 'campaign' && Boolean(state.boss?.active && state.map.bossArena);
+    const isMoleFight =
+      state.mode === 'campaign' && Boolean(state.mole?.active && state.map.moleArena);
+
+    if (!isEndless && !isBossFight && !isMoleFight) {
+      state.grainRespawnTimer = 0;
+      return;
+    }
+
+    let interval = 4.2;
+    if (isEndless) {
+      interval = state.partnerHamster ? 2.4 : 3.2;
+    } else if (isMoleFight) {
+      interval = 4.5;
+    }
+
+    state.grainRespawnTimer = (state.grainRespawnTimer ?? 0) + dt;
+    if (state.grainRespawnTimer < interval) return;
+    state.grainRespawnTimer = 0;
+
+    if (isEndless) {
+      const cap = state.partnerHamster ? 22 : 16;
+      const buffCap = 4;
+      let totalActive = 0;
+      let buffActive = 0;
+      for (const g of state.grains) {
+        if (g.collected) continue;
+        totalActive++;
+        if (g.isBuff) buffActive++;
+      }
+      if (totalActive >= cap) return;
+
+      const anchor = getNearestAliveHamster(state, state.hamster.x, state.hamster.y) || state.hamster;
+      let spawnedPos = null;
+      for (let attempt = 0; attempt < 24; attempt++) {
+        const ang = Math.random() * Math.PI * 2;
+        const dist = randomRange(140, 520);
+        const cx = anchor.x + Math.cos(ang) * dist;
+        const cy = anchor.y + Math.sin(ang) * dist;
+        if (
+          isWalkableWorld(state.map, cx, cy) &&
+          !HRUM.circleCollidesMap(state.map, cx, cy, 16)
+        ) {
+          spawnedPos = { x: cx, y: cy };
+          break;
+        }
+      }
+      if (!spawnedPos) {
+        spawnedPos = HRUM.findRandomFloorPos(state.map, anchor.x, anchor.y, 120, 16);
+      }
+      const allowBuff = buffActive < buffCap && Math.random() < 0.18;
+      const kind = pickRespawnGrainKind(allowBuff, true);
+      const grain = spawnGrainAt(state, kind, spawnedPos.x, spawnedPos.y);
+      spawnParticles(state, grain.x, grain.y, 6, grain.isBuff ? '#fde047' : '#e9c46a', {
+        speedMin: 20,
+        speedMax: 75,
+        sizeMin: 2,
+        sizeMax: 4,
+        lifeMin: 0.2,
+        lifeMax: 0.45,
+      });
+      return;
+    }
+
+    const arena = isBossFight ? state.map.bossArena : state.map.moleArena;
+    const cap = isBossFight ? 8 : 6;
+    const buffCap = isBossFight ? 2 : 1;
+    const buffChance = isBossFight ? 0.22 : 0.2;
+    const arSq = (arena.radiusPx || 260) * (arena.radiusPx || 260);
+    let arenaActive = 0;
+    let arenaBuffs = 0;
+    for (const g of state.grains) {
+      if (g.collected) continue;
+      if (distSq(g.x, g.y, arena.cx, arena.cy) <= arSq) {
+        arenaActive++;
+        if (g.isBuff) arenaBuffs++;
+      }
+    }
+    if (arenaActive >= cap) return;
+
+    let spawnedPos = null;
+    const maxR = Math.max(80, (arena.radiusPx || 240) * 0.82);
+    for (let attempt = 0; attempt < 24; attempt++) {
+      const ang = Math.random() * Math.PI * 2;
+      const dist = randomRange(48, maxR);
+      const cx = arena.cx + Math.cos(ang) * dist;
+      const cy = arena.cy + Math.sin(ang) * dist;
+      if (
+        isWalkableWorld(state.map, cx, cy) &&
+        !HRUM.circleCollidesMap(state.map, cx, cy, 16)
+      ) {
+        spawnedPos = { x: cx, y: cy };
+        break;
+      }
+    }
+    if (!spawnedPos) return;
+
+    const allowBuff = arenaBuffs < buffCap && Math.random() < buffChance;
+    const kind = pickRespawnGrainKind(allowBuff, true);
+    const grain = spawnGrainAt(state, kind, spawnedPos.x, spawnedPos.y);
+    spawnParticles(state, grain.x, grain.y, 6, grain.isBuff ? '#fde047' : '#e9c46a', {
+      speedMin: 20,
+      speedMax: 75,
+      sizeMin: 2,
+      sizeMax: 4,
+      lifeMin: 0.2,
+      lifeMax: 0.45,
+    });
+  }
+
   function updateGame(state, input, dt, canvasWidth, canvasHeight, sfx) {
     activeDebugState = state;
     activeDebugSfx = sfx;
@@ -15320,9 +15658,11 @@ body.touch-active .boss-status {
       updateCamera(state, safeDt, canvasWidth, canvasHeight);
     }
 
+    syncCoopPartnerPresence(state, sfx);
     updateHamster(state, input, safeDt, sfx);
     updateCoopRevive(state, safeDt, sfx);
     updateGrains(state, safeDt, sfx);
+    updateArenaGrainRespawn(state, safeDt);
     updateHamsterShots(state, safeDt, sfx);
     updateRats(state, safeDt, sfx, false);
     updateEnemySeedShots(state, safeDt, sfx);
@@ -15526,7 +15866,7 @@ body.touch-active .boss-status {
       const sfx = activeDebugSfx;
       if (!state || !sfx) return false;
 
-      startCoopEndlessHost(state, sfx, 'DEMO', 'Друг');
+      startCoopEndlessHost(state, sfx, 'DEMO', 'Друг', true);
       if (state.partnerHamster) {
         const px = state.hamster.x + 56;
         const py = state.hamster.y;
@@ -15557,6 +15897,10 @@ body.touch-active .boss-status {
     hasBuff,
     getBuffMultiplier,
     getCameraView,
+    getAutoViewportZoomFactor,
+    getUserZoom,
+    setUserZoom,
+    adjustUserZoom,
     updateHamsterMouseAim,
     addCameraShake,
     getLocalHamster,
@@ -19797,6 +20141,9 @@ body.touch-active .boss-status {
   const btnMuteEl = getEl('btn-mute');
   const muteIconEl = getEl('mute-icon');
   const btnMenuEl = getEl('btn-menu');
+  const btnZoomOutEl = getEl('btn-zoom-out');
+  const btnZoomInEl = getEl('btn-zoom-in');
+  const zoomValEl = getEl('zoom-val');
 
   const levelBannerEl = getEl('level-banner');
   const bannerTitleEl = getEl('banner-title');
@@ -20654,7 +21001,14 @@ body.touch-active .boss-status {
     if (!sess || !sess.active || sess.role !== 'host') return;
     closeCoopLobby({ leave: false, showTitle: false });
     clearInput();
-    HRUM.startCoopEndlessHost?.(state, sfx, sess.code || 'P2P', sess.partnerName || 'Друг');
+    const hasPartner = Boolean(sess.partnerConnected);
+    HRUM.startCoopEndlessHost?.(
+      state,
+      sfx,
+      sess.code || 'P2P',
+      hasPartner ? sess.partnerName || 'Друг' : '',
+      hasPartner
+    );
     applyTouchUiMode();
     syncHud(state);
   }
@@ -20767,7 +21121,14 @@ body.touch-active .boss-status {
     if (!sess || !sess.active || sess.role !== 'host') return;
     closeCoopLobby({ leave: false, showTitle: false });
     clearInput();
-    HRUM.startCoopEndlessHost?.(state, sfx, sess.code, sess.partnerName || 'Друг');
+    const hasPartner = Boolean(sess.partnerConnected);
+    HRUM.startCoopEndlessHost?.(
+      state,
+      sfx,
+      sess.code,
+      hasPartner ? sess.partnerName || 'Друг' : '',
+      hasPartner
+    );
     applyTouchUiMode();
     syncHud(state);
   }
@@ -20953,6 +21314,33 @@ body.touch-active .boss-status {
     btnMuteEl.blur();
     toggleMute();
   });
+
+  function updateZoomLabel() {
+    const pct = Math.round((HRUM.getUserZoom?.(state) ?? 1) * 100);
+    const label = `${pct}%`;
+    if (zoomValEl.textContent !== label) {
+      zoomValEl.textContent = label;
+    }
+  }
+
+  function changeCameraZoom(delta) {
+    if (typeof HRUM.adjustUserZoom === 'function') {
+      HRUM.adjustUserZoom(state, delta);
+    }
+    updateZoomLabel();
+  }
+
+  btnZoomOutEl.addEventListener('click', () => {
+    btnZoomOutEl.blur();
+    changeCameraZoom(-0.15);
+  });
+
+  btnZoomInEl.addEventListener('click', () => {
+    btnZoomInEl.blur();
+    changeCameraZoom(0.15);
+  });
+
+  updateZoomLabel();
 
   btnMenuEl.addEventListener('click', () => {
     btnMenuEl.blur();
@@ -21231,6 +21619,18 @@ body.touch-active .boss-status {
           triggerDash(state, input, sfx);
         }
         break;
+      case 'Minus':
+      case 'NumpadSubtract':
+        if (state.screen === 'playing') {
+          changeCameraZoom(-0.15);
+        }
+        break;
+      case 'Equal':
+      case 'NumpadAdd':
+        if (state.screen === 'playing') {
+          changeCameraZoom(0.15);
+        }
+        break;
     }
   });
 
@@ -21318,6 +21718,71 @@ body.touch-active .boss-status {
   canvas.addEventListener('contextmenu', (e) => {
     e.preventDefault();
   });
+
+  // Колесо мыши: приближение / отдаление камеры
+  canvas.addEventListener(
+    'wheel',
+    (e) => {
+      if (state.screen !== 'playing' || pauseMenuOpen || coopLobbyOpen) return;
+      e.preventDefault();
+      changeCameraZoom(e.deltaY > 0 ? -0.12 : 0.12);
+    },
+    { passive: false }
+  );
+
+  // Двухпальцевый щипок (pinch-to-zoom) на свободном поле canvas для телефонов
+  let pinchStartDist = 0;
+  let pinchStartZoom = 1;
+
+  canvas.addEventListener(
+    'touchstart',
+    (e) => {
+      if (state.screen !== 'playing') return;
+      if (e.touches && e.touches.length === 2) {
+        const t0 = e.touches[0];
+        const t1 = e.touches[1];
+        pinchStartDist = Math.hypot(t1.clientX - t0.clientX, t1.clientY - t0.clientY);
+        pinchStartZoom = HRUM.getUserZoom?.(state) ?? 1;
+      }
+    },
+    { passive: true }
+  );
+
+  canvas.addEventListener(
+    'touchmove',
+    (e) => {
+      if (state.screen !== 'playing') return;
+      if (e.touches && e.touches.length === 2 && pinchStartDist > 12) {
+        e.preventDefault();
+        const t0 = e.touches[0];
+        const t1 = e.touches[1];
+        const curDist = Math.hypot(t1.clientX - t0.clientX, t1.clientY - t0.clientY);
+        const ratio = curDist / pinchStartDist;
+        if (typeof HRUM.setUserZoom === 'function') {
+          HRUM.setUserZoom(state, pinchStartZoom * ratio);
+          updateZoomLabel();
+        }
+      }
+    },
+    { passive: false }
+  );
+
+  canvas.addEventListener(
+    'touchend',
+    (e) => {
+      if (!e.touches || e.touches.length < 2) {
+        pinchStartDist = 0;
+      }
+    },
+    { passive: true }
+  );
+  canvas.addEventListener(
+    'touchcancel',
+    () => {
+      pinchStartDist = 0;
+    },
+    { passive: true }
+  );
 
   /* ==================== СИНХРОНИЗАЦИЯ DOM HUD ==================== */
 
@@ -21983,7 +22448,7 @@ body.touch-active .boss-status {
       if (typeof window.HRUM_DEBUG?.demoCoop === 'function') {
         window.HRUM_DEBUG.demoCoop();
       } else {
-        HRUM.startCoopEndlessHost?.(state, sfx, 'DEMO', 'Друг');
+        HRUM.startCoopEndlessHost?.(state, sfx, 'DEMO', 'Друг', true);
       }
     } else if (sceneParam === 'mole') {
       if (typeof window.HRUM_DEBUG?.jumpToMole === 'function') {
