@@ -55,7 +55,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release create v1.0 hrum-norka.apk \
-            --title "Хрум-Норка v1.0 (Android APK)" \
-            --notes "Пиксельный полу-3D рогалик про хомячка: 5 уровней, Крот-Землекоп, Крысиный Король, Бесконечный режим, сенсорное управление и прямой P2P кооп Телефон ↔ Телефон (без ПК)." \
-            || gh release upload v1.0 hrum-norka.apk --clobber
+          gh release create v1.1 hrum-norka.apk \
+            --title "Хрум-Норка v1.1 (Android APK)" \
+            --notes "Новое в v1.1: приближение и отдаление камеры (кнопки −/+, щипок, колесо мыши, клавиши -/+) + авто-масштаб на телефонах; исправлен фантомный хомячок друга при запуске коопа в одиночку; самовосстанавливающиеся зёрнышки на аренах боссов и в бесконечных режимах." \
+            || gh release upload v1.1 hrum-norka.apk --clobber
