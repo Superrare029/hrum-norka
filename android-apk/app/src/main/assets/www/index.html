@@ -1455,6 +1455,18 @@ kbd {
   padding-left: 0.24em;
 }
 
+.coop-host-ip {
+  font-size: 11px;
+  font-weight: 700;
+  color: #7dd3fc;
+  word-break: break-all;
+  line-height: 1.3;
+}
+
+.coop-host-ip:empty {
+  display: none;
+}
+
 .coop-status {
   font-size: 12px;
   font-weight: 700;
@@ -1527,6 +1539,22 @@ kbd {
 .coop-room-item-meta {
   font-size: 11px;
   color: #bae6fd;
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.coop-room-item-ip {
+  flex-shrink: 0;
+  padding: 2px 6px;
+  font-size: 10px;
+  font-weight: 700;
+  color: #fde047;
+  background: #120b07;
+  border: 1px solid #4e3423;
+  white-space: nowrap;
 }
 
 .coop-lobby-msg {
@@ -3125,27 +3153,101 @@ body.touch-active .hud-editor-panel {
           <!-- Вкладки режима подключения -->
           <div class="coop-tabs" role="tablist">
             <button
-              id="tab-coop-p2p"
+              id="tab-coop-lan"
               class="coop-tab active"
               type="button"
               role="tab"
               aria-selected="true"
             >
-              ТЕЛЕФОН ↔ ТЕЛЕФОН (БЕЗ ПК)
+              WI-FI / ТОЧКА ДОСТУПА (РЯДОМ)
             </button>
             <button
-              id="tab-coop-lan"
+              id="tab-coop-p2p"
               class="coop-tab"
               type="button"
               role="tab"
               aria-selected="false"
             >
-              СЕРВЕР В WI-FI (ПК / APK)
+              ЧЕРЕЗ ИНТЕРНЕТ (P2P / ОФЛАЙН-КОД)
             </button>
           </div>
 
-          <!-- Панель 1: Прямой WebRTC P2P (по умолчанию) -->
-          <div id="panel-coop-p2p" class="coop-tab-panel">
+          <!-- Панель 1: Wi-Fi / Точка доступа рядом (по умолчанию) -->
+          <div id="panel-coop-lan" class="coop-tab-panel">
+            <p class="end-desc coop-desc">
+              Оба в одном Wi-Fi или на точке доступа телефона — комнаты находятся сами за 1–2 сек, интернет не нужен!
+            </p>
+
+            <div class="coop-server-box">
+              <label class="coop-field-label" for="coop-server-input">
+                Адрес сервера (авто или IP хоста вручную):
+              </label>
+              <div class="coop-input-row">
+                <input
+                  id="coop-server-input"
+                  class="coop-input"
+                  type="text"
+                  placeholder="http://192.168.0.104:5173"
+                  autocomplete="off"
+                />
+                <button id="btn-coop-refresh" class="secondary-btn small-btn" type="button">
+                  Найти комнаты
+                </button>
+              </div>
+              <div id="coop-lan-hint" class="coop-lan-hint">
+                Ссылка для друга в Wi-Fi: http://192.168.0.104:5173/play.html
+              </div>
+            </div>
+
+            <div class="coop-columns">
+              <!-- Создать комнату -->
+              <div class="coop-pane">
+                <div class="coop-pane-title">1. Создать комнату</div>
+                <button id="btn-coop-create" class="primary-btn coop-action-btn" type="button">
+                  СОЗДАТЬ КОМНАТУ
+                </button>
+
+                <div id="coop-host-box" class="coop-host-box hidden">
+                  <div class="coop-code-label">Код комнаты:</div>
+                  <div id="coop-room-code" class="coop-room-code">----</div>
+                  <div id="coop-host-ip" class="coop-host-ip"></div>
+                  <div id="coop-status" class="coop-status">Ждём подключения друга...</div>
+                  <button id="btn-coop-start" class="primary-btn victory-btn coop-action-btn" type="button">
+                    НАЧАТЬ ИГРУ
+                  </button>
+                </div>
+              </div>
+
+              <!-- Присоединиться -->
+              <div class="coop-pane">
+                <div class="coop-pane-title">2. Присоединиться</div>
+                <div class="coop-input-row">
+                  <input
+                    id="coop-code-input"
+                    class="coop-input coop-code-input"
+                    type="text"
+                    inputmode="numeric"
+                    maxlength="4"
+                    placeholder="1234"
+                    autocomplete="off"
+                  />
+                  <button id="btn-coop-join" class="primary-btn coop-join-btn" type="button">
+                    ПРИСОЕДИНИТЬСЯ
+                  </button>
+                </div>
+
+                <div class="coop-rooms-wrap">
+                  <div class="coop-rooms-header">Найденные комнаты рядом (автопоиск):</div>
+                  <div id="coop-rooms-list" class="coop-rooms-list">
+                    <div class="coop-rooms-empty">Ищем комнаты рядом... Нажми «Найти комнаты»</div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Панель 2: Через интернет (P2P / Офлайн-код) -->
+          <div id="panel-coop-p2p" class="coop-tab-panel hidden">
             <p class="end-desc coop-desc">
               Раздай интернет (точку доступа) с телефона, подключи друга — и играйте напрямую без компьютера!
             </p>
@@ -3286,78 +3388,6 @@ body.touch-active .hud-editor-panel {
                         ПОДЕЛИТЬСЯ
                       </button>
                     </div>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <!-- Панель 2: Сервер в Wi-Fi (ПК / APK) -->
-          <div id="panel-coop-lan" class="coop-tab-panel hidden">
-            <p class="end-desc coop-desc">
-              Один игрок создаёт комнату (рыжий хомяк), второй заходит по 4-значному коду
-              или из списка в одной Wi-Fi сети (снежно-голубой хомяк)!
-            </p>
-
-            <div class="coop-server-box">
-              <label class="coop-field-label" for="coop-server-input">Адрес сервера в Wi-Fi:</label>
-              <div class="coop-input-row">
-                <input
-                  id="coop-server-input"
-                  class="coop-input"
-                  type="text"
-                  placeholder="http://192.168.0.104:5173"
-                  autocomplete="off"
-                />
-                <button id="btn-coop-refresh" class="secondary-btn small-btn" type="button">
-                  Обновить
-                </button>
-              </div>
-              <div id="coop-lan-hint" class="coop-lan-hint">
-                Ссылка для друга в Wi-Fi: http://192.168.0.104:5173/play.html
-              </div>
-            </div>
-
-            <div class="coop-columns">
-              <!-- Создать комнату -->
-              <div class="coop-pane">
-                <div class="coop-pane-title">1. Создать комнату</div>
-                <button id="btn-coop-create" class="primary-btn coop-action-btn" type="button">
-                  СОЗДАТЬ КОМНАТУ
-                </button>
-
-                <div id="coop-host-box" class="coop-host-box hidden">
-                  <div class="coop-code-label">Код комнаты:</div>
-                  <div id="coop-room-code" class="coop-room-code">----</div>
-                  <div id="coop-status" class="coop-status">Ждём подключения друга...</div>
-                  <button id="btn-coop-start" class="primary-btn victory-btn coop-action-btn" type="button">
-                    НАЧАТЬ ИГРУ
-                  </button>
-                </div>
-              </div>
-
-              <!-- Присоединиться -->
-              <div class="coop-pane">
-                <div class="coop-pane-title">2. Присоединиться</div>
-                <div class="coop-input-row">
-                  <input
-                    id="coop-code-input"
-                    class="coop-input coop-code-input"
-                    type="text"
-                    inputmode="numeric"
-                    maxlength="4"
-                    placeholder="1234"
-                    autocomplete="off"
-                  />
-                  <button id="btn-coop-join" class="primary-btn coop-join-btn" type="button">
-                    ПРИСОЕДИНИТЬСЯ
-                  </button>
-                </div>
-
-                <div class="coop-rooms-wrap">
-                  <div class="coop-rooms-header">Открытые комнаты в Wi-Fi:</div>
-                  <div id="coop-rooms-list" class="coop-rooms-list">
-                    <div class="coop-rooms-empty">Нажми «Обновить» для поиска комнат</div>
                   </div>
                 </div>
               </div>
@@ -17502,7 +17532,7 @@ body.touch-active .hud-editor-panel {
   const FETCH_TIMEOUT_MS = 2500;
 
   // WebRTC P2P constants
-  const NTFY_BASE = 'https://ntfy.sh/hrumnorka-p2p-v1-';
+  const NTFY_BASE_V2 = 'https://ntfy.sh/hrumnorka-p2p-v2-';
   const MAX_CHUNK = 11000;
   const ICE_CONFIG = {
     iceServers: [
@@ -17588,13 +17618,22 @@ body.touch-active .hud-editor-panel {
     return s.replace(/\/+$/, '');
   }
 
-  function getDefaultServerBase() {
+  function getLocalOriginBase() {
     if (
       typeof window !== 'undefined' &&
       window.location &&
-      (window.location.protocol === 'http:' || window.location.protocol === 'https:')
+      (window.location.protocol === 'http:' || window.location.protocol === 'https:') &&
+      window.location.origin
     ) {
-      return String(window.location.origin || '').replace(/\/+$/, '');
+      return String(window.location.origin).replace(/\/+$/, '');
+    }
+    return '';
+  }
+
+  function getDefaultServerBase() {
+    const localOrigin = getLocalOriginBase();
+    if (localOrigin) {
+      return localOrigin;
     }
     try {
       const saved = window.localStorage.getItem(STORAGE_KEY);
@@ -17650,6 +17689,9 @@ body.touch-active .hud-editor-panel {
           status: resp.status,
           error: resp.ok ? '' : 'Ошибка ответа сервера (' + resp.status + ')',
         };
+      }
+      if (typeof data.status !== 'number') {
+        data.status = resp.status;
       }
       return data;
     } catch (err) {
@@ -18092,27 +18134,105 @@ body.touch-active .hud-editor-panel {
     };
   }
 
-  function extractSignalFromNtfyJsonl(jsonlText) {
-    const lines = String(jsonlText || '').split(/\r?\n/);
+  function extractSignalFromSignalText(rawText) {
+    const text = String(rawText || '');
+    if (!text) return null;
+    const lines = text.split(/\r?\n/);
     let found = null;
+
     for (let i = 0; i < lines.length; i++) {
       const line = lines[i].trim();
       if (!line) continue;
-      try {
-        const obj = JSON.parse(line);
-        const msg = obj && typeof obj.message === 'string' ? obj.message : '';
-        const m = msg.replace(/[\s\u200B-\u200D\uFEFF]+/g, '').match(/HRUM[01]:[A-Za-z0-9\-_=]+/);
-        if (m) {
-          found = m[0];
+      let candidate = line;
+      if (line.charAt(0) === '{') {
+        try {
+          const obj = JSON.parse(line);
+          if (obj && typeof obj.message === 'string') {
+            candidate = obj.message;
+          }
+        } catch {
+          // Treat as raw line
         }
-      } catch {
-        // Ignore non-JSON lines
+      }
+      const cleaned = candidate.replace(/[\s\u200B-\u200D\uFEFF]+/g, '');
+      const matches = cleaned.match(/HRUM[01]:[A-Za-z0-9\-_=]+/g);
+      if (matches && matches.length > 0) {
+        found = matches[matches.length - 1];
+      }
+    }
+
+    if (!found) {
+      const cleanedAll = text.replace(/[\s\u200B-\u200D\uFEFF]+/g, '');
+      const allMatches = cleanedAll.match(/HRUM[01]:[A-Za-z0-9\-_=]+/g);
+      if (allMatches && allMatches.length > 0) {
+        found = allMatches[allMatches.length - 1];
       }
     }
     return found;
   }
 
-  // === Mode A: 4-Digit Code P2P via ntfy.sh ===
+  async function signalPublish(topicSuffix, body) {
+    const localBase = getLocalOriginBase();
+    if (localBase) {
+      const proxyRes = await fetchJson(
+        localBase + '/api/coop/signal',
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ topic: topicSuffix, body }),
+        },
+        5500
+      );
+      if (proxyRes && proxyRes.status !== 404) {
+        return {
+          ok: Boolean(proxyRes.ok),
+          status: proxyRes.status || 0,
+          error: proxyRes.error || '',
+        };
+      }
+    }
+
+    return fetchText(
+      NTFY_BASE_V2 + topicSuffix,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain' },
+        body,
+      },
+      5000
+    );
+  }
+
+  async function signalPoll(topicSuffix) {
+    const localBase = getLocalOriginBase();
+    if (localBase) {
+      const proxyRes = await fetchJson(
+        localBase + '/api/coop/signal?topic=' + encodeURIComponent(topicSuffix),
+        { method: 'GET' },
+        5500
+      );
+      if (proxyRes && proxyRes.status !== 404) {
+        return {
+          ok: Boolean(proxyRes.ok),
+          status: proxyRes.status || 0,
+          text: typeof proxyRes.text === 'string' ? proxyRes.text : '',
+          error: proxyRes.error || '',
+        };
+      }
+    }
+
+    return fetchText(
+      NTFY_BASE_V2 + topicSuffix + '/raw?poll=1&since=10m',
+      { method: 'GET' },
+      5000
+    );
+  }
+
+  function delayMs(ms) {
+    return new Promise((resolve) => setTimeout(resolve, ms));
+  }
+
+  // === Mode A: 4-Digit Code P2P via Server Signal Proxy / ntfy.sh ===
 
   async function createP2PRoom(hostName = 'Хост') {
     if (typeof RTCPeerConnection !== 'function') {
@@ -18145,17 +18265,7 @@ body.touch-active .hud-editor-panel {
       };
     }
 
-    const offerUrl = NTFY_BASE + code + '-o';
-    const answerUrl = NTFY_BASE + code + '-a/json?poll=1&since=all';
-    const pub = await fetchText(
-      offerUrl,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'text/plain' },
-        body: encodedOffer,
-      },
-      4500
-    );
+    const pub = await signalPublish(code + '-o', encodedOffer);
 
     syncAccum = SYNC_INTERVAL;
     inFlight = false;
@@ -18172,6 +18282,7 @@ body.touch-active .hud-editor-panel {
         localName: cleanName,
         partnerConnected: false,
         partnerName: '',
+        partnerSkinId: '',
         started: false,
         statusText: 'Используй Офлайн-код ниже',
         error: 'Не удалось связаться с сигналингом — используй Офлайн-код ниже!',
@@ -18193,6 +18304,7 @@ body.touch-active .hud-editor-panel {
       localName: cleanName,
       partnerConnected: false,
       partnerName: '',
+      partnerSkinId: '',
       started: false,
       statusText: 'Ждём друга по коду...',
       error: '',
@@ -18208,10 +18320,10 @@ body.touch-active .hud-editor-panel {
         return;
       }
       polling = true;
-      void fetchText(answerUrl, { method: 'GET' }, 3500)
+      void signalPoll(code + '-a')
         .then(async (res) => {
           if (!res.ok || !p2pPc || p2pPc.remoteDescription) return;
-          const ansSig = extractSignalFromNtfyJsonl(res.text);
+          const ansSig = extractSignalFromSignalText(res.text);
           if (!ansSig) return;
           const ansDesc = await decodeSignal(ansSig);
           if (p2pPc && !p2pPc.remoteDescription) {
@@ -18237,6 +18349,34 @@ body.touch-active .hud-editor-panel {
     };
   }
 
+  async function tryLanCrossFallback(cleanCode, cleanName) {
+    const localOrigin = getLocalOriginBase();
+    if (!localOrigin) return null;
+    try {
+      const disc = await discoverRooms(localOrigin);
+      const list = disc && Array.isArray(disc.rooms) ? disc.rooms : [];
+      const match = list.find(
+        (r) => r && String(r.code) === cleanCode && typeof r.serverBase === 'string' && r.serverBase.trim()
+      );
+      if (!match) return null;
+      const res = await joinRoom(match.serverBase, cleanCode, cleanName);
+      if (res && res.ok) {
+        return {
+          ok: true,
+          code: cleanCode,
+          role: 'guest',
+          transport: 'lan',
+          serverBase: match.serverBase,
+          hostName: res.hostName || match.hostName || 'Хост',
+          started: Boolean(res.started),
+        };
+      }
+    } catch {
+      // Ignore fallback discovery failure
+    }
+    return null;
+  }
+
   async function joinP2PRoom(code, guestName = 'Друг') {
     if (typeof RTCPeerConnection !== 'function') {
       return { ok: false, error: 'WebRTC не поддерживается этим браузером' };
@@ -18249,19 +18389,33 @@ body.touch-active .hud-editor-panel {
       return { ok: false, error: 'Введи 4-значный код комнаты' };
     }
 
-    const offerPollUrl = NTFY_BASE + cleanCode + '-o/json?poll=1&since=all';
-    const answerPostUrl = NTFY_BASE + cleanCode + '-a';
+    let offerSig = null;
+    let signalReachable = false;
 
-    const res = await fetchText(offerPollUrl, { method: 'GET' }, 4500);
-    if (!res.ok) {
-      return {
-        ok: false,
-        error: 'Нет связи с сигналингом — используй Офлайн-подключение!',
-      };
+    for (let attempt = 0; attempt < 4; attempt++) {
+      const res = await signalPoll(cleanCode + '-o');
+      if (res && res.ok) {
+        signalReachable = true;
+        offerSig = extractSignalFromSignalText(res.text);
+        if (offerSig) break;
+      }
+      if (attempt < 3) {
+        await delayMs(700);
+      }
     }
 
-    const offerSig = extractSignalFromNtfyJsonl(res.text);
     if (!offerSig) {
+      // Cross-tab safety net: check if the room exists on local Wi-Fi / hotspot
+      const lanFallback = await tryLanCrossFallback(cleanCode, cleanName);
+      if (lanFallback) {
+        return lanFallback;
+      }
+      if (!signalReachable) {
+        return {
+          ok: false,
+          error: 'Нет связи с сигналингом — используй Офлайн-подключение!',
+        };
+      }
       return { ok: false, error: 'Комната с кодом ' + cleanCode + ' не найдена' };
     }
 
@@ -18283,15 +18437,7 @@ body.touch-active .hud-editor-panel {
       await waitForIceGathering(pc, 1800);
       const encodedAnswer = await encodeSignal(pc.localDescription);
 
-      const pub = await fetchText(
-        answerPostUrl,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'text/plain' },
-          body: encodedAnswer,
-        },
-        4500
-      );
+      const pub = await signalPublish(cleanCode + '-a', encodedAnswer);
       if (!pub.ok) {
         teardownP2P();
         return { ok: false, error: 'Не удалось отправить ответ хосту' };
@@ -18306,6 +18452,7 @@ body.touch-active .hud-editor-panel {
         localName: cleanName,
         partnerConnected: false,
         partnerName: 'Хост',
+        partnerSkinId: '',
         started: false,
         statusText: 'Устанавливаем прямое P2P-соединение...',
         error: '',
@@ -18452,6 +18599,54 @@ body.touch-active .hud-editor-panel {
   async function fetchInfo(serverBase) {
     const base = normalizeServerBase(serverBase || getDefaultServerBase());
     return fetchJson(base + '/api/coop/info', { method: 'GET' });
+  }
+
+  async function discoverRooms(serverBase) {
+    const base = normalizeServerBase(serverBase || getLocalOriginBase() || getDefaultServerBase());
+    const res = await fetchJson(base + '/api/coop/discover', { method: 'GET' }, 4500);
+    if (res && res.status === 404) {
+      return fetchJson(base + '/api/coop/info', { method: 'GET' }, 3000);
+    }
+    return res;
+  }
+
+  async function joinRoomSmart(serverBase, code, guestName) {
+    const cleanCode = String(code || '').replace(/\D+/g, '').trim();
+    if (!cleanCode) {
+      return { ok: false, error: 'Введи 4-значный код комнаты' };
+    }
+
+    const triedBase = normalizeServerBase(serverBase || getDefaultServerBase());
+    const directRes = await joinRoom(triedBase, cleanCode, guestName);
+    if (directRes && directRes.ok) {
+      return directRes;
+    }
+
+    const discBase = getLocalOriginBase() || triedBase;
+    const disc = await discoverRooms(discBase);
+    const list = disc && Array.isArray(disc.rooms) ? disc.rooms : [];
+    const match = list.find((r) => {
+      if (!r || String(r.code) !== cleanCode) return false;
+      if (typeof r.serverBase !== 'string' || !r.serverBase.trim()) return false;
+      return normalizeServerBase(r.serverBase) !== triedBase;
+    });
+
+    if (match) {
+      const foundBase = normalizeServerBase(match.serverBase);
+      const joinRes = await joinRoom(foundBase, cleanCode, guestName);
+      if (joinRes && joinRes.ok) {
+        return { ...joinRes, serverBase: foundBase };
+      }
+      return joinRes;
+    }
+
+    return {
+      ok: false,
+      error:
+        'Комната #' +
+        cleanCode +
+        ' не найдена в твоей Wi-Fi сети. Проверь, что оба телефона в одном Wi-Fi / точке доступа, или укажи IP хоста вручную.',
+    };
   }
 
   async function createRoom(serverBase, hostName) {
@@ -18938,15 +19133,18 @@ body.touch-active .hud-editor-panel {
 
   HRUM.COOP = {
     // LAN HTTP API
+    getLocalOriginBase,
     getDefaultServerBase,
     setServerBase,
     fetchInfo,
+    discoverRooms,
     createRoom,
     joinRoom,
+    joinRoomSmart,
     leaveRoom,
     getSession,
     tickSync,
-    // WebRTC P2P API (Mode A: 4-digit code via ntfy.sh)
+    // WebRTC P2P API (Mode A: 4-digit code via server signal proxy / ntfy.sh)
     createP2PRoom,
     joinP2PRoom,
     // WebRTC P2P API (Mode B: fully offline copy/paste codes)
@@ -21882,6 +22080,7 @@ body.touch-active .hud-editor-panel {
   const btnCoopCreateEl = getEl('btn-coop-create');
   const coopHostBoxEl = getEl('coop-host-box');
   const coopRoomCodeEl = getEl('coop-room-code');
+  const coopHostIpEl = getEl('coop-host-ip');
   const coopStatusEl = getEl('coop-status');
   const btnCoopStartEl = getEl('btn-coop-start');
   const coopCodeInputEl = getEl('coop-code-input');
@@ -22827,9 +23026,13 @@ body.touch-active .hud-editor-panel {
 
   /* ==================== ОНЛАЙН WI-FI / P2P КООП-ЛОББИ ==================== */
 
-  let activeCoopTab = 'p2p'; // 'p2p' | 'lan'
+  let activeCoopTab = 'lan'; // 'lan' | 'p2p'
   let p2pOfflineOpen = false;
   let lastLobbyPollMs = 0;
+  let lastAutoDiscoverMs = 0;
+  let coopDiscoverInFlight = false;
+  let lastDiscoveredRooms = [];
+  let cachedHostLanUrl = '';
 
   async function copyTextSafe(text) {
     const clean = String(text || '').trim();
@@ -22906,8 +23109,9 @@ body.touch-active .hud-editor-panel {
       : 'Без интернета? Офлайн-код ▾';
   }
 
-  function setCoopTab(tab) {
-    activeCoopTab = tab === 'lan' ? 'lan' : 'p2p';
+  function setCoopTab(tab, opts = {}) {
+    const { clearMsg = true, triggerDiscover = true } = opts;
+    activeCoopTab = tab === 'p2p' ? 'p2p' : 'lan';
     const isP2p = activeCoopTab === 'p2p';
 
     tabCoopP2pEl.classList.toggle('active', isP2p);
@@ -22918,9 +23122,11 @@ body.touch-active .hud-editor-panel {
     panelCoopP2pEl.classList.toggle('hidden', !isP2p);
     panelCoopLanEl.classList.toggle('hidden', isP2p);
 
-    setCoopLobbyMsg('', '');
-    if (!isP2p && coopLobbyOpen) {
-      void refreshCoopInfo();
+    if (clearMsg) {
+      setCoopLobbyMsg('', '');
+    }
+    if (!isP2p && coopLobbyOpen && triggerDiscover) {
+      void discoverCoopRooms(true);
     }
   }
 
@@ -22943,17 +23149,31 @@ body.touch-active .hud-editor-panel {
     return HRUM.COOP?.getDefaultServerBase?.() || 'http://192.168.0.104:5173';
   }
 
+  function extractLanBaseFromInfo(infoData) {
+    if (!infoData || typeof infoData !== 'object') return '';
+    const lanIp =
+      infoData.ip ||
+      (Array.isArray(infoData.lanIps) && infoData.lanIps.length > 0 ? infoData.lanIps[0] : '');
+    const port = infoData.port || 5173;
+    if (lanIp) return `http://${lanIp}:${port}`;
+    return '';
+  }
+
   function updateCoopLanHint(infoData) {
     const base = getCoopServerInputValue().replace(/\/+$/, '');
-    const lanIp =
-      infoData?.ip ||
-      (Array.isArray(infoData?.lanIps) && infoData.lanIps.length > 0 ? infoData.lanIps[0] : '');
-    const port = infoData?.port || 5173;
+    const lanBase = extractLanBaseFromInfo(infoData);
+    if (lanBase) {
+      cachedHostLanUrl = lanBase;
+    }
     const lanUrl =
       infoData?.lanUrl ||
       infoData?.url ||
-      (lanIp ? `http://${lanIp}:${port}/play.html` : `${base}/play.html`);
+      (lanBase ? `${lanBase}/play.html` : `${base}/play.html`);
     coopLanHintEl.textContent = `Ссылка для друга в Wi-Fi: ${lanUrl}`;
+
+    if (lanBase && !coopHostBoxEl.classList.contains('hidden')) {
+      coopHostIpEl.textContent = `Твой IP в Wi-Fi: ${lanBase}`;
+    }
   }
 
   function renderCoopRoomsList(rooms) {
@@ -22961,7 +23181,7 @@ body.touch-active .hud-editor-panel {
     if (!Array.isArray(rooms) || rooms.length === 0) {
       const empty = document.createElement('div');
       empty.className = 'coop-rooms-empty';
-      empty.textContent = 'Открытых комнат пока нет. Создай первую!';
+      empty.textContent = 'Комнат рядом пока нет. Нажми «Найти комнаты» или создай свою!';
       coopRoomsListEl.append(empty);
       return;
     }
@@ -22986,43 +23206,89 @@ body.touch-active .hud-editor-panel {
           : '1/2 • Свободно';
       metaSpan.textContent = `${hostName} • ${stateStr}`;
 
-      btn.append(codeSpan, metaSpan);
+      const ipSpan = document.createElement('span');
+      ipSpan.className = 'coop-room-item-ip';
+      ipSpan.textContent = room.isLocal === false && room.ip ? String(room.ip) : 'Этот телефон';
+
+      btn.append(codeSpan, metaSpan, ipSpan);
       btn.addEventListener('click', () => {
         if (room.code) {
           coopCodeInputEl.value = String(room.code);
-          void joinCoopByCode(String(room.code));
+          void joinCoopByCode(String(room.code), room.serverBase || '');
         }
       });
       coopRoomsListEl.append(btn);
     }
   }
 
-  async function refreshCoopInfo() {
-    if (!HRUM.COOP) return;
-    const serverUrl = getCoopServerInputValue();
-    HRUM.COOP.setServerBase?.(serverUrl);
-    updateCoopLanHint(null);
+  async function discoverCoopRooms(activeScan = false) {
+    if (!HRUM.COOP) return null;
+    if (coopDiscoverInFlight && !activeScan) return null;
+    coopDiscoverInFlight = true;
+    lastAutoDiscoverMs = performance.now();
 
-    const data = await HRUM.COOP.fetchInfo(serverUrl);
-    if (!coopLobbyOpen) return;
+    const localOrigin = HRUM.COOP.getLocalOriginBase?.() || '';
+    const serverUrl = localOrigin || getCoopServerInputValue();
+    if (!localOrigin) {
+      HRUM.COOP.setServerBase?.(serverUrl);
+    }
+
+    if (activeScan && activeCoopTab === 'lan') {
+      const sess = HRUM.COOP.getSession?.();
+      if (!sess?.active) {
+        setCoopLobbyMsg('Ищем комнаты в Wi-Fi / точке доступа...', '');
+      }
+    }
+
+    let data = null;
+    try {
+      if (typeof HRUM.COOP.discoverRooms === 'function') {
+        data = await HRUM.COOP.discoverRooms(serverUrl);
+      } else {
+        data = await HRUM.COOP.fetchInfo(serverUrl);
+      }
+    } finally {
+      coopDiscoverInFlight = false;
+    }
+
+    if (!coopLobbyOpen) return data;
 
     if (!data || data.ok === false) {
-      if (activeCoopTab === 'lan') {
+      if (activeScan && activeCoopTab === 'lan') {
         setCoopLobbyMsg(
-          data?.error || 'Сервер не отвечает. Запусти сервер в Wi-Fi и проверь адрес.',
+          data?.error || 'Локальный сервер не отвечает. Проверь Wi-Fi или IP хоста.',
           'error'
         );
+        if (lastDiscoveredRooms.length === 0) {
+          renderCoopRoomsList([]);
+        }
       }
-      renderCoopRoomsList([]);
-      return;
+      return data;
     }
 
     updateCoopLanHint(data);
-    renderCoopRoomsList(data.rooms || []);
-    const sess = HRUM.COOP.getSession?.();
-    if (!sess?.active && activeCoopTab === 'lan') {
-      setCoopLobbyMsg('', '');
+    const rooms = Array.isArray(data.rooms) ? data.rooms : [];
+    // При фоновом опросе не затираем уже найденные комнаты, если временно вернулась пустота
+    if (activeScan || rooms.length > 0 || lastDiscoveredRooms.length === 0) {
+      lastDiscoveredRooms = rooms;
+      renderCoopRoomsList(rooms);
     }
+
+    if (activeScan && activeCoopTab === 'lan') {
+      const sess = HRUM.COOP.getSession?.();
+      if (!sess?.active) {
+        if (rooms.length > 0) {
+          setCoopLobbyMsg(`Найдено комнат рядом: ${rooms.length}. Нажми на любую для входа!`, 'ok');
+        } else {
+          setCoopLobbyMsg('', '');
+        }
+      }
+    }
+    return data;
+  }
+
+  async function refreshCoopInfo() {
+    return discoverCoopRooms(true);
   }
 
   function openCoopLobby() {
@@ -23030,24 +23296,28 @@ body.touch-active .hud-editor-panel {
     closePauseMenu();
     coopLobbyOpen = true;
     lastLobbyPollMs = 0;
+    lastAutoDiscoverMs = performance.now();
+    lastDiscoveredRooms = [];
     clearInput();
 
     // Сброс LAN UI
     coopServerInputEl.value = HRUM.COOP.getDefaultServerBase();
     coopHostBoxEl.classList.add('hidden');
     coopRoomCodeEl.textContent = '----';
+    coopHostIpEl.textContent = '';
     coopStatusEl.textContent = 'Ждём подключения друга...';
     coopStatusEl.classList.remove('connected');
     updateCoopLanHint(null);
 
-    // Сброс P2P UI и открываем вкладку P2P по умолчанию
+    // Сброс P2P UI и открываем вкладку Wi-Fi рядом по умолчанию
     resetP2pLobbyUi();
-    setCoopTab('p2p');
+    setCoopTab('lan', { clearMsg: true, triggerDiscover: false });
     setCoopLobbyMsg('', '');
 
     screenTitleEl.classList.add('hidden');
     screenCoopEl.classList.remove('hidden');
     applyTouchUiMode();
+    void discoverCoopRooms(true);
   }
 
   function closeCoopLobby({ leave = true, showTitle = true } = {}) {
@@ -23059,6 +23329,7 @@ body.touch-active .hud-editor-panel {
       HRUM.COOP?.leaveRoom?.();
       resetP2pLobbyUi();
       coopRoomCodeEl.textContent = '----';
+      coopHostIpEl.textContent = '';
       coopStatusEl.textContent = 'Ждём подключения друга...';
       coopStatusEl.classList.remove('connected');
       setCoopLobbyMsg('', '');
@@ -23143,6 +23414,31 @@ body.touch-active .hud-editor-panel {
     }
 
     const sess = HRUM.COOP.getSession?.();
+
+    // Кросс-вкладочный авто-перехват: комната нашлась рядом в локальном Wi-Fi!
+    if (data.transport === 'lan') {
+      if (data.serverBase) {
+        coopServerInputEl.value = String(data.serverBase);
+      }
+      const roomCode = String(data.code || sess?.code || cleanCode);
+      const hostName = String(data.hostName || sess?.partnerName || 'Хост');
+      HRUM.startCoopEndlessGuest?.(state, sfx, roomCode, hostName);
+      if (data.started) {
+        closeCoopLobby({ leave: false, showTitle: false });
+        applyTouchUiMode();
+        syncHud(state);
+      } else {
+        state.screen = 'title';
+        setCoopTab('lan', { clearMsg: false, triggerDiscover: false });
+        setP2pStatus(`Найдена Wi-Fi комната #${roomCode}! Ждём старта хоста...`, true);
+        setCoopLobbyMsg(
+          `Подключено по Wi-Fi к комнате #${roomCode}! Ждём старта хоста...`,
+          'ok'
+        );
+      }
+      return;
+    }
+
     setP2pStatus(
       sess?.statusText || `Подключаемся к комнате #${data.code || cleanCode}...`,
       Boolean(sess?.partnerConnected)
@@ -23248,13 +23544,14 @@ body.touch-active .hud-editor-panel {
     setCoopLobbyMsg('Код-ответ готов! Отправь его хосту через «СКОПИРОВАТЬ» / «ПОДЕЛИТЬСЯ».', 'ok');
   }
 
-  /* ---- LAN Wi-Fi обработчики (Сервер ПК / APK) ---- */
+  /* ---- LAN Wi-Fi обработчики (Сервер ПК / APK / точка доступа) ---- */
 
   async function handleCoopCreateRoom() {
     if (!HRUM.COOP) return;
-    const serverUrl = getCoopServerInputValue();
-    setCoopLobbyMsg('Создаём комнату...', '');
-    const data = await HRUM.COOP.createRoom(serverUrl, 'Хост');
+    // Хост всегда создаёт комнату на своём локальном сервере, даже если ранее вводил чужой IP
+    const hostBase = HRUM.COOP.getLocalOriginBase?.() || getCoopServerInputValue();
+    setCoopLobbyMsg('Создаём комнату в Wi-Fi...', '');
+    const data = await HRUM.COOP.createRoom(hostBase, 'Хост');
     if (!coopLobbyOpen) return;
 
     if (!data || !data.ok || !data.code) {
@@ -23266,8 +23563,23 @@ body.touch-active .hud-editor-panel {
     coopStatusEl.textContent = 'Ждём подключения друга... (можно начать сразу)';
     coopStatusEl.classList.remove('connected');
     coopHostBoxEl.classList.remove('hidden');
-    setCoopLobbyMsg(`Комната ${data.code} создана! Передай код другу.`, 'ok');
-    void refreshCoopInfo();
+
+    const immediateLanBase = extractLanBaseFromInfo(data) || cachedHostLanUrl;
+    if (immediateLanBase) {
+      coopHostIpEl.textContent = `Твой IP в Wi-Fi: ${immediateLanBase}`;
+      updateCoopLanHint({ ip: immediateLanBase.split('://').pop().split(':')[0], port: data.port || 5173 });
+    } else {
+      coopHostIpEl.textContent = '';
+    }
+
+    setCoopLobbyMsg(`Комната #${data.code} создана! Друг увидит её сам или по коду.`, 'ok');
+
+    const info = await discoverCoopRooms(false);
+    if (!coopLobbyOpen) return;
+    const discoveredLanBase = extractLanBaseFromInfo(info) || cachedHostLanUrl;
+    if (discoveredLanBase) {
+      coopHostIpEl.textContent = `Твой IP в Wi-Fi: ${discoveredLanBase}`;
+    }
   }
 
   function handleCoopStartHost() {
@@ -23287,7 +23599,7 @@ body.touch-active .hud-editor-panel {
     syncHud(state);
   }
 
-  async function joinCoopByCode(rawCode) {
+  async function joinCoopByCode(rawCode, explicitServerBase = '') {
     if (!HRUM.COOP) return;
     const cleanCode = String(rawCode || '').trim();
     if (!cleanCode) {
@@ -23295,9 +23607,18 @@ body.touch-active .hud-editor-panel {
       return;
     }
 
-    const serverUrl = getCoopServerInputValue();
-    setCoopLobbyMsg(`Подключаемся к комнате ${cleanCode}...`, '');
-    const data = await HRUM.COOP.joinRoom(serverUrl, cleanCode, 'Друг');
+    const explicit = String(explicitServerBase || '').trim();
+    const serverUrl = explicit || getCoopServerInputValue();
+    if (explicit) {
+      coopServerInputEl.value = explicit;
+    }
+
+    setCoopLobbyMsg(`Подключаемся к комнате #${cleanCode}...`, '');
+    const data = explicit
+      ? await HRUM.COOP.joinRoom(explicit, cleanCode, 'Друг')
+      : typeof HRUM.COOP.joinRoomSmart === 'function'
+        ? await HRUM.COOP.joinRoomSmart(serverUrl, cleanCode, 'Друг')
+        : await HRUM.COOP.joinRoom(serverUrl, cleanCode, 'Друг');
     if (!coopLobbyOpen) return;
 
     if (!data || !data.ok) {
@@ -23306,6 +23627,11 @@ body.touch-active .hud-editor-panel {
     }
 
     const sess = HRUM.COOP.getSession();
+    const resolvedServer = sess?.serverBase || data.serverBase || serverUrl;
+    if (resolvedServer) {
+      coopServerInputEl.value = String(resolvedServer);
+    }
+
     HRUM.startCoopEndlessGuest?.(state, sfx, sess.code, sess.partnerName || 'Хост');
     if (data.started) {
       closeCoopLobby({ leave: false, showTitle: false });
@@ -23315,7 +23641,7 @@ body.touch-active .hud-editor-panel {
       // Оставляем лобби открытым, пока хост не нажмёт «Начать игру»
       state.screen = 'title';
       setCoopLobbyMsg(
-        `Вы в комнате ${sess.code}! Ждём, пока хост нажмёт «НАЧАТЬ ИГРУ»...`,
+        `Вы в комнате #${sess.code}! Ждём, пока хост нажмёт «НАЧАТЬ ИГРУ»...`,
         'ok'
       );
     }
@@ -23347,6 +23673,17 @@ body.touch-active .hud-editor-panel {
   function syncCoopLobbyStatus(nowMs = performance.now()) {
     if (!coopLobbyOpen || !HRUM.COOP) return;
     const sess = HRUM.COOP.getSession();
+
+    // Фоновый автопоиск комнат в локальном Wi-Fi каждые 3.5 сек (пока игрок не вошёл гостем)
+    if (
+      activeCoopTab === 'lan' &&
+      (!sess || !sess.active || sess.role !== 'guest') &&
+      nowMs - lastAutoDiscoverMs >= 3500
+    ) {
+      lastAutoDiscoverMs = nowMs;
+      void discoverCoopRooms(false);
+    }
+
     if (!sess || !sess.active) return;
 
     // Не перегружаем DOM чаще ~200ms, кроме немедленного перехода гостя в игру
@@ -23634,7 +23971,7 @@ body.touch-active .hud-editor-panel {
 
   btnCoopRefreshEl.addEventListener('click', () => {
     btnCoopRefreshEl.blur();
-    void refreshCoopInfo();
+    void discoverCoopRooms(true);
   });
 
   btnCoopCreateEl.addEventListener('click', () => {
@@ -23662,7 +23999,7 @@ body.touch-active .hud-editor-panel {
   coopServerInputEl.addEventListener('keydown', (e) => {
     if (e.key === 'Enter') {
       e.preventDefault();
-      void refreshCoopInfo();
+      void discoverCoopRooms(true);
     }
   });
 
