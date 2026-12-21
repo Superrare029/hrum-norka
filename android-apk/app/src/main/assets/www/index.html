@@ -18563,6 +18563,21 @@ body.touch-active .hud-editor-panel {
     if (!/^https?:\/\//i.test(s)) {
       s = 'http://' + s;
     }
+    try {
+      const parsed = new URL(s);
+      const protocol = parsed.protocol || 'http:';
+      const hostname = parsed.hostname || '';
+      let port = parsed.port || '';
+      if (!port && /^\d{1,3}(?:\.\d{1,3}){3}$/.test(hostname)) {
+        port = '5173';
+      }
+      const host = port ? hostname + ':' + port : hostname;
+      if (host) {
+        return (protocol + '//' + host).replace(/\/+$/, '');
+      }
+    } catch {
+      // Fallback string cleanup below
+    }
     return s.replace(/\/+$/, '');
   }
 
@@ -19541,13 +19556,28 @@ body.touch-active .hud-editor-panel {
     return fetchJson(base + '/api/coop/info', { method: 'GET' });
   }
 
-  async function discoverRooms(serverBase) {
+  async function discoverRooms(serverBase, force = false) {
     const base = normalizeServerBase(serverBase || getLocalOriginBase() || getDefaultServerBase());
-    const res = await fetchJson(base + '/api/coop/discover', { method: 'GET' }, 4500);
+    const url = base + '/api/coop/discover' + (force ? '?force=1' : '');
+    const timeoutMs = force ? 5500 : 4500;
+    const res = await fetchJson(url, { method: 'GET' }, timeoutMs);
     if (res && res.status === 404) {
       return fetchJson(base + '/api/coop/info', { method: 'GET' }, 3000);
     }
     return res;
+  }
+
+  async function resolveRoomByCode(serverBase, code) {
+    const cleanCode = String(code || '').replace(/\D+/g, '').trim();
+    if (!cleanCode) {
+      return { ok: false, found: false, reachable: false, error: 'Некорректный код комнаты' };
+    }
+    const base = normalizeServerBase(serverBase || getLocalOriginBase() || getDefaultServerBase());
+    return fetchJson(
+      base + '/api/coop/resolve?code=' + encodeURIComponent(cleanCode),
+      { method: 'GET' },
+      5000
+    );
   }
 
   async function joinRoomSmart(serverBase, code, guestName) {
@@ -19563,7 +19593,22 @@ body.touch-active .hud-editor-panel {
     }
 
     const discBase = getLocalOriginBase() || triedBase;
-    const disc = await discoverRooms(discBase);
+    const [resolved, disc] = await Promise.all([
+      resolveRoomByCode(discBase, cleanCode).catch(() => null),
+      discoverRooms(discBase, true).catch(() => null),
+    ]);
+
+    // 1. Instant hit from server-side LAN directory (/api/coop/resolve)
+    if (resolved && resolved.reachable && typeof resolved.serverBase === 'string' && resolved.serverBase.trim()) {
+      const resolvedBase = normalizeServerBase(resolved.serverBase);
+      const joinRes = await joinRoom(resolvedBase, cleanCode, guestName);
+      if (joinRes && joinRes.ok) {
+        return { ...joinRes, serverBase: resolvedBase };
+      }
+      return joinRes;
+    }
+
+    // 2. Hit from active LAN /24 + UDP discovery
     const list = disc && Array.isArray(disc.rooms) ? disc.rooms : [];
     const match = list.find((r) => {
       if (!r || String(r.code) !== cleanCode) return false;
@@ -19578,6 +19623,22 @@ body.touch-active .hud-editor-panel {
         return { ...joinRes, serverBase: foundBase };
       }
       return joinRes;
+    }
+
+    // 3. AP Isolation detected: room exists in directory, but router blocks direct phone-to-phone TCP
+    if (resolved && resolved.found && resolved.apIsolated) {
+      const hostIps = Array.isArray(resolved.hostIps) ? resolved.hostIps : [];
+      return {
+        ok: false,
+        apIsolated: true,
+        hostIps,
+        error:
+          'Комната #' +
+          cleanCode +
+          ' найдена (' +
+          hostIps.join(', ') +
+          '), но этот Wi-Fi блокирует прямую связь между телефонами (AP Isolation). Раздай точку доступа с телефона хоста — или играйте через вкладку «ЧЕРЕЗ ИНТЕРНЕТ (P2P)»!',
+      };
     }
 
     return {
@@ -20300,6 +20361,7 @@ body.touch-active .hud-editor-panel {
     setServerBase,
     fetchInfo,
     discoverRooms,
+    resolveRoomByCode,
     createRoom,
     joinRoom,
     joinRoomSmart,
@@ -24322,7 +24384,7 @@ body.touch-active .hud-editor-panel {
       setCoopLobbyMsg('', '');
     }
     if (!isP2p && coopLobbyOpen && triggerDiscover) {
-      void discoverCoopRooms(true);
+      void discoverCoopRooms(true, true);
     }
   }
 
@@ -24419,7 +24481,7 @@ body.touch-active .hud-editor-panel {
     }
   }
 
-  async function discoverCoopRooms(activeScan = false) {
+  async function discoverCoopRooms(activeScan = false, force = false) {
     if (!HRUM.COOP) return null;
     if (coopDiscoverInFlight && !activeScan) return null;
     coopDiscoverInFlight = true;
@@ -24441,7 +24503,7 @@ body.touch-active .hud-editor-panel {
     let data = null;
     try {
       if (typeof HRUM.COOP.discoverRooms === 'function') {
-        data = await HRUM.COOP.discoverRooms(serverUrl);
+        data = await HRUM.COOP.discoverRooms(serverUrl, Boolean(force));
       } else {
         data = await HRUM.COOP.fetchInfo(serverUrl);
       }
@@ -24486,7 +24548,7 @@ body.touch-active .hud-editor-panel {
   }
 
   async function refreshCoopInfo() {
-    return discoverCoopRooms(true);
+    return discoverCoopRooms(true, true);
   }
 
   function openCoopLobby() {
@@ -24515,7 +24577,7 @@ body.touch-active .hud-editor-panel {
     screenTitleEl.classList.add('hidden');
     screenCoopEl.classList.remove('hidden');
     applyTouchUiMode();
-    void discoverCoopRooms(true);
+    void discoverCoopRooms(true, true);
   }
 
   function closeCoopLobby({ leave = true, showTitle = true } = {}) {
@@ -24823,7 +24885,11 @@ body.touch-active .hud-editor-panel {
     if (!coopLobbyOpen) return;
 
     if (!data || !data.ok) {
-      setCoopLobbyMsg(data?.error || 'Не удалось войти в комнату', 'error');
+      if (data && data.apIsolated === true && data.error) {
+        setCoopLobbyMsg(String(data.error), 'error');
+      } else {
+        setCoopLobbyMsg(data?.error || 'Не удалось войти в комнату', 'error');
+      }
       return;
     }
 
@@ -24889,7 +24955,7 @@ body.touch-active .hud-editor-panel {
       nowMs - lastAutoDiscoverMs >= 3500
     ) {
       lastAutoDiscoverMs = nowMs;
-      void discoverCoopRooms(false);
+      void discoverCoopRooms(false, false);
     }
 
     if (!sess || !sess.active) return;
@@ -25187,7 +25253,7 @@ body.touch-active .hud-editor-panel {
 
   btnCoopRefreshEl.addEventListener('click', () => {
     btnCoopRefreshEl.blur();
-    void discoverCoopRooms(true);
+    void discoverCoopRooms(true, true);
   });
 
   btnCoopCreateEl.addEventListener('click', () => {
@@ -25215,7 +25281,7 @@ body.touch-active .hud-editor-panel {
   coopServerInputEl.addEventListener('keydown', (e) => {
     if (e.key === 'Enter') {
       e.preventDefault();
-      void discoverCoopRooms(true);
+      void discoverCoopRooms(true, true);
     }
   });
 
