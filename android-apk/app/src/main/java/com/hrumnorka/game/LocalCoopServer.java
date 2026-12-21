@@ -40,6 +40,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.regex.Pattern;
 
 /**
@@ -61,8 +62,13 @@ public class LocalCoopServer {
     private static final int DISCOVERY_PORT = 5174;
     private static final long DISCOVERED_TTL_MS = 7000L;
     private static final long SCAN_COOLDOWN_MS = 2200L;
+    private static final long DIR_REFRESH_INTERVAL_MS = 45_000L;
     private static final Pattern SAFE_TOPIC_PATTERN = Pattern.compile("^[A-Za-z0-9_-]{3,80}$");
+    private static final Pattern SAFE_CODE_PATTERN = Pattern.compile("^[0-9]{3,8}$");
+    private static final Pattern IPV4_PATTERN = Pattern.compile("^(?:[0-9]{1,3}\\.){3}[0-9]{1,3}$");
     private static final String NTFY_BASE_V2 = "https://ntfy.sh/hrumnorka-p2p-v2-";
+    private static final String NTFY_LAN_DIR_BASE = "https://ntfy.sh/hrumnorka-lan-v1-";
+    private static final String USER_AGENT = "HrumNorka/1.5";
 
     private final AssetManager assetManager;
     private final int port;
@@ -107,6 +113,7 @@ public class LocalCoopServer {
         String mapDataJson = null;
         String snapshotJson = "null";
         long hostLastSeen;
+        long lastDirPublishMs = 0L;
 
         Room(String code, String hostName, long now) {
             this.code = code;
@@ -146,6 +153,18 @@ public class LocalCoopServer {
         ScoredStr(int score, String value) {
             this.score = score;
             this.value = value;
+        }
+    }
+
+    private static final class SubnetInfo {
+        final int score;
+        final String prefix;
+        final int ownOctet;
+
+        SubnetInfo(int score, String prefix, int ownOctet) {
+            this.score = score;
+            this.prefix = prefix;
+            this.ownOctet = ownOctet;
         }
     }
 
@@ -328,6 +347,16 @@ public class LocalCoopServer {
                 cleanupRooms();
                 if (!rooms.isEmpty()) {
                     broadcastLocalRooms();
+                    long now = System.currentTimeMillis();
+                    for (Room rm : rooms.values()) {
+                        boolean needRefresh;
+                        synchronized (rm) {
+                            needRefresh = (now - rm.lastDirPublishMs) >= DIR_REFRESH_INTERVAL_MS;
+                        }
+                        if (needRefresh) {
+                            publishRoomToDirectoryAsync(rm);
+                        }
+                    }
                 }
             }
         }, "HrumCoopUdpSend");
@@ -428,12 +457,304 @@ public class LocalCoopServer {
         discoveredRooms.put(key, new DiscoveredRoom(code, senderIp, rmPort, hostName, players, maxPlayers, started, wave, now));
     }
 
-    // === Active Discovery (UDP WHOIS + Fast LAN /24 Sweep) ===
+    // === Instant Server-Side LAN Directory (by 4-digit code) ===
 
-    private void runActiveDiscovery() {
+    private void publishRoomToDirectoryAsync(final Room rm) {
+        if (rm == null) return;
+        final List<String> ips = getLanIPv4Addresses();
+        if (ips.isEmpty()) return;
+
+        final String code;
+        final String safeName;
+        synchronized (rm) {
+            rm.lastDirPublishMs = System.currentTimeMillis();
+            code = rm.code;
+            String raw = rm.hostName == null ? "Хост" : rm.hostName;
+            raw = raw.replace('|', ' ').replace('\r', ' ').replace('\n', ' ').trim();
+            safeName = raw.isEmpty() ? "Хост" : raw;
+        }
+
+        StringBuilder ipCsv = new StringBuilder();
+        int limit = Math.min(ips.size(), 6);
+        for (int i = 0; i < limit; i++) {
+            if (i > 0) ipCsv.append(',');
+            ipCsv.append(ips.get(i));
+        }
+        final String payload = "HRUM_LAN|" + code + "|" + port + "|" + safeName + "|" + ipCsv.toString();
+
+        Thread pubThread = new Thread(() -> {
+            HttpURLConnection conn = null;
+            try {
+                URL url = new URL(NTFY_LAN_DIR_BASE + code);
+                conn = (HttpURLConnection) url.openConnection();
+                conn.setRequestMethod("POST");
+                conn.setConnectTimeout(2500);
+                conn.setReadTimeout(3000);
+                conn.setDoOutput(true);
+                conn.setUseCaches(false);
+                conn.setRequestProperty("Content-Type", "text/plain; charset=utf-8");
+                conn.setRequestProperty("User-Agent", USER_AGENT);
+
+                byte[] payloadBytes = payload.getBytes(StandardCharsets.UTF_8);
+                conn.setFixedLengthStreamingMode(payloadBytes.length);
+                try (OutputStream os = conn.getOutputStream()) {
+                    os.write(payloadBytes);
+                    os.flush();
+                }
+
+                int status = conn.getResponseCode();
+                InputStream respStream = status >= 400 ? conn.getErrorStream() : conn.getInputStream();
+                if (respStream != null) {
+                    readStreamToString(respStream, 2048);
+                }
+            } catch (Exception ignored) {
+                // Offline hotspot or blocked internet: silently ignore
+            } finally {
+                if (conn != null) conn.disconnect();
+            }
+        }, "HrumCoopDirPub");
+        pubThread.setDaemon(true);
+        pubThread.start();
+    }
+
+    private DiscoveredRoom findFreshDiscoveredByCode(String code, long now) {
+        for (Map.Entry<String, DiscoveredRoom> entry : discoveredRooms.entrySet()) {
+            DiscoveredRoom dr = entry.getValue();
+            if ((now - dr.lastSeenMs) > DISCOVERED_TTL_MS) {
+                discoveredRooms.remove(entry.getKey(), dr);
+                continue;
+            }
+            if (code.equals(dr.code)) {
+                return dr;
+            }
+        }
+        return null;
+    }
+
+    private DiscoveredRoom probePeerForCode(String ip, int targetPort, String targetCode, int connectMs, int readMs) {
+        HttpURLConnection conn = null;
+        try {
+            URL url = new URL("http://" + ip + ":" + targetPort + "/api/coop/info?localOnly=1");
+            conn = (HttpURLConnection) url.openConnection();
+            conn.setRequestMethod("GET");
+            conn.setConnectTimeout(connectMs);
+            conn.setReadTimeout(readMs);
+            conn.setUseCaches(false);
+            int status = conn.getResponseCode();
+            if (status < 200 || status >= 300) {
+                return null;
+            }
+            String json = readStreamToString(conn.getInputStream(), 65536);
+            String roomsRaw = extractJsonFieldRaw(json, "rooms");
+            if (roomsRaw != null) {
+                parseRoomsArray(roomsRaw, ip, targetPort);
+                return discoveredRooms.get(ip + ":" + targetPort + ":" + targetCode);
+            }
+        } catch (Exception ignored) {
+            // Peer unreachable or blocked by AP Isolation
+        } finally {
+            if (conn != null) {
+                conn.disconnect();
+            }
+        }
+        return null;
+    }
+
+    private String resolveRoomByCodeJson(String code) {
+        long now = System.currentTimeMillis();
+
+        // 1. Check local rooms first
+        Room localRoom = rooms.get(code);
+        if (localRoom != null) {
+            List<String> ips = getLanIPv4Addresses();
+            String primaryIp = ips.isEmpty() ? "127.0.0.1" : ips.get(0);
+            String base = "http://" + primaryIp + ":" + port;
+            String hostName;
+            synchronized (localRoom) {
+                hostName = localRoom.hostName;
+            }
+            return "{\"ok\":true,\"found\":true,\"reachable\":true,\"code\":" + jsonQuote(code)
+                + ",\"ip\":" + jsonQuote(primaryIp)
+                + ",\"port\":" + port
+                + ",\"serverBase\":" + jsonQuote(base)
+                + ",\"hostName\":" + jsonQuote(hostName) + "}";
+        }
+
+        // 2. Check fresh discoveredRooms cache
+        DiscoveredRoom cached = findFreshDiscoveredByCode(code, now);
+        if (cached != null) {
+            String base = "http://" + cached.ip + ":" + cached.port;
+            return "{\"ok\":true,\"found\":true,\"reachable\":true,\"code\":" + jsonQuote(cached.code)
+                + ",\"ip\":" + jsonQuote(cached.ip)
+                + ",\"port\":" + cached.port
+                + ",\"serverBase\":" + jsonQuote(base)
+                + ",\"hostName\":" + jsonQuote(cached.hostName) + "}";
+        }
+
+        // 3. Fire UDP WHOIS and query server-side LAN directory (up to 2 attempts)
+        sendUdpBroadcast("HRUM_WHOIS");
+
+        String dirEntryLine = null;
+        for (int attempt = 0; attempt < 2; attempt++) {
+            HttpURLConnection conn = null;
+            try {
+                URL url = new URL(NTFY_LAN_DIR_BASE + code + "/raw?poll=1&since=10m");
+                conn = (HttpURLConnection) url.openConnection();
+                conn.setRequestMethod("GET");
+                conn.setConnectTimeout(2500);
+                conn.setReadTimeout(3000);
+                conn.setUseCaches(false);
+                conn.setRequestProperty("User-Agent", USER_AGENT);
+
+                int status = conn.getResponseCode();
+                if (status >= 200 && status < 300) {
+                    String rawText = readStreamToString(conn.getInputStream(), 65536);
+                    String[] lines = rawText.split("\\r?\\n");
+                    for (String line : lines) {
+                        String trimmed = line.trim();
+                        if (trimmed.startsWith("HRUM_LAN|" + code + "|")) {
+                            dirEntryLine = trimmed;
+                        }
+                    }
+                } else {
+                    InputStream errStream = conn.getErrorStream();
+                    if (errStream != null) readStreamToString(errStream, 2048);
+                }
+            } catch (Exception ignored) {
+                // Offline / unreachable directory
+            } finally {
+                if (conn != null) conn.disconnect();
+            }
+
+            if (dirEntryLine != null) break;
+            if (attempt == 0) {
+                try {
+                    Thread.sleep(600L);
+                } catch (InterruptedException ie) {
+                    Thread.currentThread().interrupt();
+                    break;
+                }
+            }
+        }
+
+        if (dirEntryLine != null) {
+            String[] parts = dirEntryLine.split("\\|", -1);
+            if (parts.length >= 5) {
+                final int rmPort = parseIntSafe(parts[2].trim(), port);
+                String dirHostName = parts[3].trim();
+                if (dirHostName.isEmpty()) dirHostName = "Хост";
+                String[] rawIps = parts[4].split(",");
+                List<String> hostIps = new ArrayList<>();
+                for (String rawIp : rawIps) {
+                    String ip = rawIp.trim();
+                    if (!IPV4_PATTERN.matcher(ip).matches()) continue;
+                    if (ip.startsWith("127.") || ip.startsWith("169.254.")) continue;
+                    if (!hostIps.contains(ip)) {
+                        hostIps.add(ip);
+                        if (hostIps.size() >= 6) break;
+                    }
+                }
+
+                if (!hostIps.isEmpty() && rmPort > 0 && rmPort <= 65535) {
+                    final AtomicReference<DiscoveredRoom> foundRef = new AtomicReference<>(null);
+                    final CountDownLatch probeLatch = new CountDownLatch(hostIps.size());
+                    ExecutorService probePool = Executors.newFixedThreadPool(hostIps.size(), r -> {
+                        Thread t = new Thread(r, "HrumCoopResolve");
+                        t.setDaemon(true);
+                        return t;
+                    });
+                    try {
+                        for (final String ip : hostIps) {
+                            probePool.execute(() -> {
+                                try {
+                                    if (foundRef.get() != null) return;
+                                    DiscoveredRoom hit = probePeerForCode(ip, rmPort, code, 1100, 1100);
+                                    if (hit != null) {
+                                        foundRef.compareAndSet(null, hit);
+                                    }
+                                } finally {
+                                    probeLatch.countDown();
+                                }
+                            });
+                        }
+                        long waitDeadline = System.currentTimeMillis() + 1500L;
+                        while (foundRef.get() == null) {
+                            long rem = waitDeadline - System.currentTimeMillis();
+                            if (rem <= 0) break;
+                            try {
+                                if (probeLatch.await(Math.min(rem, 100L), TimeUnit.MILLISECONDS)) {
+                                    break;
+                                }
+                            } catch (InterruptedException ie) {
+                                Thread.currentThread().interrupt();
+                                break;
+                            }
+                        }
+                    } finally {
+                        probePool.shutdownNow();
+                    }
+
+                    DiscoveredRoom hit = foundRef.get();
+                    if (hit != null) {
+                        String base = "http://" + hit.ip + ":" + hit.port;
+                        return "{\"ok\":true,\"found\":true,\"reachable\":true,\"code\":" + jsonQuote(hit.code)
+                            + ",\"ip\":" + jsonQuote(hit.ip)
+                            + ",\"port\":" + hit.port
+                            + ",\"serverBase\":" + jsonQuote(base)
+                            + ",\"hostName\":" + jsonQuote(hit.hostName) + "}";
+                    }
+
+                    // Found in LAN directory, but all host IPs blocked by router AP Isolation!
+                    StringBuilder sb = new StringBuilder(256);
+                    sb.append("{\"ok\":true,\"found\":true,\"reachable\":false,\"apIsolated\":true,\"code\":")
+                      .append(jsonQuote(code))
+                      .append(",\"hostIps\":[");
+                    for (int i = 0; i < hostIps.size(); i++) {
+                        if (i > 0) sb.append(',');
+                        sb.append(jsonQuote(hostIps.get(i)));
+                    }
+                    sb.append("],\"port\":").append(rmPort)
+                      .append(",\"hostName\":").append(jsonQuote(dirHostName))
+                      .append('}');
+                    return sb.toString();
+                }
+            }
+        }
+
+        // 4. Final check in case UDP WHOIS response arrived during directory query
+        DiscoveredRoom udpHit = findFreshDiscoveredByCode(code, System.currentTimeMillis());
+        if (udpHit != null) {
+            String base = "http://" + udpHit.ip + ":" + udpHit.port;
+            return "{\"ok\":true,\"found\":true,\"reachable\":true,\"code\":" + jsonQuote(udpHit.code)
+                + ",\"ip\":" + jsonQuote(udpHit.ip)
+                + ",\"port\":" + udpHit.port
+                + ",\"serverBase\":" + jsonQuote(base)
+                + ",\"hostName\":" + jsonQuote(udpHit.hostName) + "}";
+        }
+
+        return "{\"ok\":true,\"found\":false,\"reachable\":false,\"code\":" + jsonQuote(code) + "}";
+    }
+
+    // === Active Discovery (UDP WHOIS + Fast 64-Thread LAN /24 Sweep) ===
+
+    private void runActiveDiscovery(boolean forceWait) {
         synchronized (scanLock) {
+            if (scanInProgress) {
+                long waitDeadline = System.currentTimeMillis() + 2800L;
+                while (scanInProgress) {
+                    long rem = waitDeadline - System.currentTimeMillis();
+                    if (rem <= 0) break;
+                    try {
+                        scanLock.wait(rem);
+                    } catch (InterruptedException ie) {
+                        Thread.currentThread().interrupt();
+                        break;
+                    }
+                }
+                return;
+            }
             long now = System.currentTimeMillis();
-            if (scanInProgress || (now - lastScanEndMs) < SCAN_COOLDOWN_MS) {
+            if (!forceWait && (now - lastScanEndMs) < SCAN_COOLDOWN_MS) {
                 return;
             }
             scanInProgress = true;
@@ -443,7 +764,7 @@ public class LocalCoopServer {
         try {
             sendUdpBroadcast("HRUM_WHOIS");
 
-            List<String> subnets = getScanSubnetPrefixes();
+            List<SubnetInfo> subnets = getScanSubnets();
             if (subnets.isEmpty()) {
                 try {
                     Thread.sleep(220L);
@@ -454,38 +775,55 @@ public class LocalCoopServer {
             }
 
             Set<String> localIps = getLocalIpSet();
-            List<String> targets = new ArrayList<>(subnets.size() * 254);
+            Set<String> orderedTargets = new LinkedHashSet<>(subnets.size() * 254);
 
-            for (String prefix : subnets) {
-                String gw = prefix + "1";
+            // 1. Gateway / hotspot host (.1) first
+            for (SubnetInfo sub : subnets) {
+                String gw = sub.prefix + "1";
                 if (!localIps.contains(gw)) {
-                    targets.add(gw);
+                    orderedTargets.add(gw);
                 }
             }
-            for (String prefix : subnets) {
+            // 2. Closest DHCP neighbors around our own last octet (own +- 1..30)
+            for (int delta = 1; delta <= 30; delta++) {
+                for (SubnetInfo sub : subnets) {
+                    int lo = sub.ownOctet - delta;
+                    if (lo >= 2 && lo <= 254) {
+                        String ipLo = sub.prefix + lo;
+                        if (!localIps.contains(ipLo)) orderedTargets.add(ipLo);
+                    }
+                    int hi = sub.ownOctet + delta;
+                    if (hi >= 2 && hi <= 254) {
+                        String ipHi = sub.prefix + hi;
+                        if (!localIps.contains(ipHi)) orderedTargets.add(ipHi);
+                    }
+                }
+            }
+            // 3. Remaining hosts in 2..254
+            for (SubnetInfo sub : subnets) {
                 for (int host = 2; host <= 254; host++) {
-                    String ip = prefix + host;
+                    String ip = sub.prefix + host;
                     if (!localIps.contains(ip)) {
-                        targets.add(ip);
+                        orderedTargets.add(ip);
                     }
                 }
             }
 
-            final long deadline = System.currentTimeMillis() + 1800L;
-            scanPool = Executors.newFixedThreadPool(32, r -> {
+            final long deadline = System.currentTimeMillis() + 2800L;
+            scanPool = Executors.newFixedThreadPool(64, r -> {
                 Thread t = new Thread(r, "HrumCoopScan");
                 t.setDaemon(true);
                 return t;
             });
 
-            for (final String targetIp : targets) {
+            for (final String targetIp : orderedTargets) {
                 scanPool.execute(() -> {
                     if (!running || System.currentTimeMillis() > deadline) {
                         return;
                     }
                     boolean open = false;
                     try (Socket s = new Socket()) {
-                        s.connect(new InetSocketAddress(targetIp, port), 220);
+                        s.connect(new InetSocketAddress(targetIp, port), 160);
                         open = true;
                     } catch (IOException ignored) {
                         // Host unreachable or port closed
@@ -510,6 +848,7 @@ public class LocalCoopServer {
             synchronized (scanLock) {
                 scanInProgress = false;
                 lastScanEndMs = System.currentTimeMillis();
+                scanLock.notifyAll();
             }
         }
     }
@@ -591,7 +930,17 @@ public class LocalCoopServer {
             || lower.startsWith("ppp")
             || lower.startsWith("dummy")
             || lower.startsWith("lo")
-            || lower.startsWith("v4-");
+            || lower.startsWith("v4-")
+            || lower.startsWith("wwan")
+            || lower.startsWith("epdg")
+            || lower.startsWith("clat")
+            || lower.startsWith("ipsec")
+            || lower.startsWith("radio")
+            || lower.startsWith("wg")
+            || lower.startsWith("tailscale")
+            || lower.startsWith("zt")
+            || lower.startsWith("utun")
+            || lower.startsWith("oem_ipc");
     }
 
     private static boolean isPreferredLanInterfaceName(String name) {
@@ -600,7 +949,11 @@ public class LocalCoopServer {
         return lower.startsWith("wlan")
             || lower.startsWith("ap")
             || lower.startsWith("swlan")
-            || lower.startsWith("eth");
+            || lower.startsWith("eth")
+            || lower.startsWith("softap")
+            || lower.startsWith("wifi")
+            || lower.startsWith("rndis")
+            || lower.startsWith("usb");
     }
 
     private static boolean isPrivate172(String ip) {
@@ -609,6 +962,11 @@ public class LocalCoopServer {
         if (dot2 < 0) return false;
         int second = parseIntSafe(ip.substring(4, dot2), -1);
         return second >= 16 && second <= 31;
+    }
+
+    private static boolean isPrivateLanIpv4(String ip) {
+        if (ip == null || ip.startsWith("127.") || ip.startsWith("169.254.")) return false;
+        return ip.startsWith("192.168.") || isPrivate172(ip) || ip.startsWith("10.");
     }
 
     private static int lanPriority(String nicName, String ip) {
@@ -620,8 +978,8 @@ public class LocalCoopServer {
         return score;
     }
 
-    private static List<String> getScanSubnetPrefixes() {
-        List<ScoredStr> candidates = new ArrayList<>();
+    private static List<SubnetInfo> getScanSubnets() {
+        List<SubnetInfo> candidates = new ArrayList<>();
         try {
             Enumeration<NetworkInterface> nics = NetworkInterface.getNetworkInterfaces();
             if (nics != null) {
@@ -636,12 +994,12 @@ public class LocalCoopServer {
                         InetAddress addr = addrs.nextElement();
                         if (!(addr instanceof Inet4Address) || addr.isLoopbackAddress()) continue;
                         String ip = addr.getHostAddress();
-                        if (ip == null || ip.startsWith("127.") || ip.startsWith("169.254.")) continue;
-                        if (!(ip.startsWith("192.168.") || isPrivate172(ip) || ip.startsWith("10."))) continue;
+                        if (!isPrivateLanIpv4(ip)) continue;
                         int lastDot = ip.lastIndexOf('.');
                         if (lastDot < 0) continue;
                         String prefix = ip.substring(0, lastDot + 1);
-                        candidates.add(new ScoredStr(lanPriority(nicName, ip), prefix));
+                        int ownOctet = parseIntSafe(ip.substring(lastDot + 1), 1);
+                        candidates.add(new SubnetInfo(lanPriority(nicName, ip), prefix, ownOctet));
                     }
                 }
             }
@@ -650,11 +1008,11 @@ public class LocalCoopServer {
         }
 
         Collections.sort(candidates, (a, b) -> Integer.compare(b.score, a.score));
-        List<String> result = new ArrayList<>(2);
-        for (ScoredStr entry : candidates) {
-            String prefix = entry.value;
-            if (!result.contains(prefix)) {
-                result.add(prefix);
+        List<SubnetInfo> result = new ArrayList<>(2);
+        Set<String> seenPrefixes = new HashSet<>();
+        for (SubnetInfo entry : candidates) {
+            if (seenPrefixes.add(entry.prefix)) {
+                result.add(entry);
                 if (result.size() >= 2) break;
             }
         }
@@ -899,8 +1257,20 @@ public class LocalCoopServer {
 
         // 1b. GET /api/coop/discover
         if ("GET".equals(method) && "/api/coop/discover".equals(path)) {
-            runActiveDiscovery();
+            boolean force = "1".equals(extractQueryParam(queryString, "force"));
+            runActiveDiscovery(force);
             sendJson(out, 200, "OK", buildInfoResponseJson(false), keepAlive);
+            return;
+        }
+
+        // 1e. GET /api/coop/resolve?code=XXXX
+        if ("GET".equals(method) && "/api/coop/resolve".equals(path)) {
+            String code = extractQueryParam(queryString, "code");
+            if (code == null || !SAFE_CODE_PATTERN.matcher(code.trim()).matches()) {
+                sendJson(out, 400, "Bad Request", "{\"ok\":false,\"error\":\"Некорректный код комнаты\"}", keepAlive);
+                return;
+            }
+            sendJson(out, 200, "OK", resolveRoomByCodeJson(code.trim()), keepAlive);
             return;
         }
 
@@ -923,7 +1293,7 @@ public class LocalCoopServer {
                 conn.setDoOutput(true);
                 conn.setUseCaches(false);
                 conn.setRequestProperty("Content-Type", "text/plain; charset=utf-8");
-                conn.setRequestProperty("User-Agent", "HrumNorka/1.3");
+                conn.setRequestProperty("User-Agent", USER_AGENT);
 
                 byte[] payloadBytes = signalBody.getBytes(StandardCharsets.UTF_8);
                 conn.setFixedLengthStreamingMode(payloadBytes.length);
@@ -967,7 +1337,7 @@ public class LocalCoopServer {
                 conn.setConnectTimeout(3500);
                 conn.setReadTimeout(4500);
                 conn.setUseCaches(false);
-                conn.setRequestProperty("User-Agent", "HrumNorka/1.3");
+                conn.setRequestProperty("User-Agent", USER_AGENT);
 
                 int status = conn.getResponseCode();
                 if (status >= 200 && status < 300) {
@@ -1010,6 +1380,7 @@ public class LocalCoopServer {
             }
             if (createdRoom != null) {
                 sendUdpBroadcast(formatRoomBeacon(createdRoom));
+                publishRoomToDirectoryAsync(createdRoom);
             }
             String resp = "{\"ok\":true,\"code\":" + jsonQuote(code)
                 + ",\"role\":\"host\",\"playerId\":\"p1\",\"players\":1,\"maxPlayers\":" + MAX_PLAYERS + "}";
@@ -1305,6 +1676,7 @@ public class LocalCoopServer {
 
     private static List<String> getLanIPv4Addresses() {
         List<ScoredStr> scored = new ArrayList<>();
+        List<ScoredStr> fallback = new ArrayList<>();
         try {
             Enumeration<NetworkInterface> nics = NetworkInterface.getNetworkInterfaces();
             if (nics != null) {
@@ -1312,23 +1684,28 @@ public class LocalCoopServer {
                     NetworkInterface nic = nics.nextElement();
                     if (!nic.isUp() || nic.isLoopback()) continue;
                     String nicName = nic.getName();
-                    if (isExcludedInterfaceName(nicName)) continue;
+                    boolean excluded = isExcludedInterfaceName(nicName);
                     Enumeration<InetAddress> addrs = nic.getInetAddresses();
                     while (addrs.hasMoreElements()) {
                         InetAddress addr = addrs.nextElement();
                         if (!(addr instanceof Inet4Address) || addr.isLoopbackAddress()) continue;
                         String ip = addr.getHostAddress();
                         if (ip == null || ip.startsWith("127.") || ip.startsWith("169.254.")) continue;
-                        scored.add(new ScoredStr(lanPriority(nicName, ip), ip));
+                        if (!excluded) {
+                            scored.add(new ScoredStr(lanPriority(nicName, ip), ip));
+                        } else if (isPrivateLanIpv4(ip)) {
+                            fallback.add(new ScoredStr(lanPriority(nicName, ip), ip));
+                        }
                     }
                 }
             }
         } catch (Exception ignored) {
             // Ignore network interface enumeration issues
         }
-        Collections.sort(scored, (a, b) -> Integer.compare(b.score, a.score));
-        List<String> result = new ArrayList<>(scored.size());
-        for (ScoredStr entry : scored) {
+        List<ScoredStr> chosen = scored.isEmpty() ? fallback : scored;
+        Collections.sort(chosen, (a, b) -> Integer.compare(b.score, a.score));
+        List<String> result = new ArrayList<>(chosen.size());
+        for (ScoredStr entry : chosen) {
             if (!result.contains(entry.value)) {
                 result.add(entry.value);
             }
