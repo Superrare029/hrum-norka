@@ -55,7 +55,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release create v1.3 hrum-norka.apk \
-            --title "Хрум-Норка v1.3 (Android APK)" \
-            --notes "Новое в v1.3: автопоиск комнат в Wi-Fi и точке доступа (UDP-маяк + быстрый скан сети — больше не нужно вручную вводить IP и нет ошибки «Комната не найдена»); исправлен P2P-сигналинг по 4-значному коду через локальный прокси без блокируемого заголовка Origin + ретраи кэша; вкладка Wi-Fi открыта по умолчанию, авто-подключение по коду и показ своего IP хоста." \
-            || gh release upload v1.3 hrum-norka.apk --clobber
+          gh release create v1.4 hrum-norka.apk \
+            --title "Хрум-Норка v1.4 (Android APK)" \
+            --notes "Новое в v1.4: полностью исправлены лаги у гостей — добавлена плавная 60 FPS интерполяция и локальное предсказание хомячка, HTTP/1.1 Keep-Alive, убран CORS OPTIONS preflight и в 4–5 раз уменьшен размер сетевых снапшотов; онлайн-кооп в Wi-Fi расширен до 4 игроков (цветные кольца, компасы и точки на миникарте)." \
+            || gh release upload v1.4 hrum-norka.apk --clobber
