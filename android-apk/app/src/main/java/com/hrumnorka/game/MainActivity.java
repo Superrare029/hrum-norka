@@ -1,7 +1,9 @@
 package com.hrumnorka.game;
 
 import android.app.Activity;
+import android.content.Context;
 import android.graphics.Color;
+import android.net.wifi.WifiManager;
 import android.os.Build;
 import android.os.Bundle;
 import android.view.View;
@@ -16,6 +18,7 @@ import android.webkit.WebViewClient;
 public class MainActivity extends Activity {
     private WebView webView;
     private LocalCoopServer localCoopServer;
+    private WifiManager.MulticastLock multicastLock;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -52,6 +55,17 @@ public class MainActivity extends Activity {
 
         setContentView(webView);
         applyImmersiveMode();
+
+        try {
+            WifiManager wifiManager = (WifiManager) getApplicationContext().getSystemService(Context.WIFI_SERVICE);
+            if (wifiManager != null) {
+                multicastLock = wifiManager.createMulticastLock("HrumCoopDiscovery");
+                multicastLock.setReferenceCounted(false);
+                multicastLock.acquire();
+            }
+        } catch (Exception ignored) {
+            multicastLock = null;
+        }
 
         boolean serverStarted = false;
         try {
@@ -125,6 +139,14 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        try {
+            if (multicastLock != null && multicastLock.isHeld()) {
+                multicastLock.release();
+            }
+            multicastLock = null;
+        } catch (Exception ignored) {
+            multicastLock = null;
+        }
         if (localCoopServer != null) {
             localCoopServer.stop();
             localCoopServer = null;

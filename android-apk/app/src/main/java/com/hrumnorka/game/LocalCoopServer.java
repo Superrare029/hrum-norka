@@ -6,32 +6,41 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.net.DatagramPacket;
+import java.net.DatagramSocket;
+import java.net.HttpURLConnection;
 import java.net.Inet4Address;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
+import java.net.InterfaceAddress;
 import java.net.NetworkInterface;
 import java.net.ServerSocket;
 import java.net.Socket;
+import java.net.URL;
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Enumeration;
 import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Random;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.regex.Pattern;
 
 /**
- * Lightweight built-in HTTP + LAN Wi-Fi Co-op server for Android APK.
- * Uses pure java.net.ServerSocket with zero third-party dependencies so phones
- * connected via mobile hotspot can play co-op directly without a PC.
+ * Lightweight built-in HTTP + LAN Wi-Fi Co-op + UDP Discovery + P2P Signal Proxy server for Android APK.
+ * Uses pure JDK classes with zero third-party dependencies (Java 17 / Android minSdk 23 / compileSdk 34).
  */
 public class LocalCoopServer {
     private static final int MAX_HEADER_BYTES = 16 * 1024;
@@ -41,15 +50,28 @@ public class LocalCoopServer {
     private static final long GUEST_STALE_MS = 10_000L;
     private static final long HOST_ALIVE_MS = 12_000L;
 
+    private static final int DISCOVERY_PORT = 5174;
+    private static final long DISCOVERED_TTL_MS = 7000L;
+    private static final long SCAN_COOLDOWN_MS = 2200L;
+    private static final Pattern SAFE_TOPIC_PATTERN = Pattern.compile("^[A-Za-z0-9_-]{3,80}$");
+    private static final String NTFY_BASE_V2 = "https://ntfy.sh/hrumnorka-p2p-v2-";
+
     private final AssetManager assetManager;
     private final int port;
     private final ConcurrentHashMap<String, Room> rooms = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, DiscoveredRoom> discoveredRooms = new ConcurrentHashMap<>();
     private final Random rng = new Random();
+    private final Object scanLock = new Object();
 
     private volatile boolean running = false;
     private volatile ServerSocket serverSocket;
+    private volatile DatagramSocket udpSocket;
     private Thread acceptThread;
+    private Thread udpRecvThread;
+    private Thread udpSendThread;
     private ExecutorService workerPool;
+    private boolean scanInProgress = false;
+    private long lastScanEndMs = 0L;
 
     private static final class Room {
         final String code;
@@ -69,6 +91,28 @@ public class LocalCoopServer {
             this.code = code;
             this.hostName = hostName;
             this.hostLastSeen = now;
+        }
+    }
+
+    private static final class DiscoveredRoom {
+        final String code;
+        final String ip;
+        final int port;
+        final String hostName;
+        final int players;
+        final boolean started;
+        final int wave;
+        final long lastSeenMs;
+
+        DiscoveredRoom(String code, String ip, int port, String hostName, int players, boolean started, int wave, long lastSeenMs) {
+            this.code = code;
+            this.ip = ip;
+            this.port = port;
+            this.hostName = hostName;
+            this.players = players;
+            this.started = started;
+            this.wave = wave;
+            this.lastSeenMs = lastSeenMs;
         }
     }
 
@@ -124,6 +168,10 @@ public class LocalCoopServer {
         } catch (InterruptedException ignored) {
             Thread.currentThread().interrupt();
         }
+
+        if (boundOk.get()) {
+            startUdpDiscovery();
+        }
         return boundOk.get();
     }
 
@@ -131,6 +179,16 @@ public class LocalCoopServer {
         running = false;
         closeQuietly(serverSocket);
         serverSocket = null;
+        closeQuietly(udpSocket);
+        udpSocket = null;
+        if (udpRecvThread != null) {
+            udpRecvThread.interrupt();
+            udpRecvThread = null;
+        }
+        if (udpSendThread != null) {
+            udpSendThread.interrupt();
+            udpSendThread = null;
+        }
         if (workerPool != null) {
             workerPool.shutdownNow();
             workerPool = null;
@@ -140,7 +198,414 @@ public class LocalCoopServer {
             acceptThread = null;
         }
         rooms.clear();
+        discoveredRooms.clear();
     }
+
+    // === UDP Discovery Beacon (Port 5174) ===
+
+    private void startUdpDiscovery() {
+        try {
+            DatagramSocket ds = new DatagramSocket(null);
+            ds.setReuseAddress(true);
+            ds.setBroadcast(true);
+            ds.bind(new InetSocketAddress(DISCOVERY_PORT));
+            udpSocket = ds;
+        } catch (Exception ignored) {
+            // UDP failure must never break the HTTP server on port 5173
+            closeQuietly(udpSocket);
+            udpSocket = null;
+            return;
+        }
+
+        udpRecvThread = new Thread(() -> {
+            byte[] buf = new byte[1024];
+            while (running) {
+                DatagramSocket ds = udpSocket;
+                if (ds == null || ds.isClosed()) {
+                    break;
+                }
+                try {
+                    DatagramPacket packet = new DatagramPacket(buf, buf.length);
+                    ds.receive(packet);
+                    int len = packet.getLength();
+                    if (len <= 0) continue;
+                    String msg = new String(packet.getData(), packet.getOffset(), len, StandardCharsets.UTF_8).trim();
+                    InetAddress senderAddr = packet.getAddress();
+                    String senderIp = senderAddr != null ? senderAddr.getHostAddress() : null;
+
+                    if ("HRUM_WHOIS".equals(msg)) {
+                        if (senderAddr != null && packet.getPort() > 0) {
+                            respondRoomsUnicast(ds, senderAddr, packet.getPort());
+                        }
+                    } else if (msg.startsWith("HRUM_ROOM|")) {
+                        if (senderIp != null && !getLocalIpSet().contains(senderIp)) {
+                            parseAndRecordUdpRoom(msg, senderIp);
+                        }
+                    }
+                } catch (IOException ignored) {
+                    if (!running) break;
+                } catch (Exception ignored) {
+                    // Keep receiver alive on malformed packets
+                }
+            }
+        }, "HrumCoopUdpRecv");
+        udpRecvThread.setDaemon(true);
+        udpRecvThread.start();
+
+        udpSendThread = new Thread(() -> {
+            while (running) {
+                try {
+                    Thread.sleep(1000L);
+                } catch (InterruptedException ignored) {
+                    break;
+                }
+                if (!running) break;
+                cleanupRooms();
+                if (!rooms.isEmpty()) {
+                    broadcastLocalRooms();
+                }
+            }
+        }, "HrumCoopUdpSend");
+        udpSendThread.setDaemon(true);
+        udpSendThread.start();
+    }
+
+    private String formatRoomBeacon(Room rm) {
+        synchronized (rm) {
+            String safeName = rm.hostName == null ? "Хост" : rm.hostName;
+            safeName = safeName.replace('|', ' ').replace('\r', ' ').replace('\n', ' ').trim();
+            if (safeName.isEmpty()) safeName = "Хост";
+            int players = rm.guestConnected ? 2 : 1;
+            return "HRUM_ROOM|" + rm.code + "|" + port + "|" + safeName + "|" + players + "|" + rm.started + "|" + rm.wave;
+        }
+    }
+
+    private void respondRoomsUnicast(DatagramSocket ds, InetAddress addr, int targetPort) {
+        cleanupRooms();
+        for (Room rm : rooms.values()) {
+            try {
+                byte[] data = formatRoomBeacon(rm).getBytes(StandardCharsets.UTF_8);
+                DatagramPacket resp = new DatagramPacket(data, data.length, addr, targetPort);
+                ds.send(resp);
+            } catch (IOException ignored) {
+                // Ignore transient UDP send failure
+            }
+        }
+    }
+
+    private void broadcastLocalRooms() {
+        for (Room rm : rooms.values()) {
+            sendUdpBroadcast(formatRoomBeacon(rm));
+        }
+    }
+
+    private void sendUdpBroadcast(String message) {
+        DatagramSocket ds = udpSocket;
+        if (ds == null || ds.isClosed() || message == null) return;
+        byte[] data = message.getBytes(StandardCharsets.UTF_8);
+        Set<InetAddress> targets = new LinkedHashSet<>();
+
+        try {
+            Enumeration<NetworkInterface> nics = NetworkInterface.getNetworkInterfaces();
+            if (nics != null) {
+                while (nics.hasMoreElements()) {
+                    NetworkInterface nic = nics.nextElement();
+                    if (!nic.isUp() || nic.isLoopback()) continue;
+                    for (InterfaceAddress ia : nic.getInterfaceAddresses()) {
+                        InetAddress bcast = ia.getBroadcast();
+                        if (bcast instanceof Inet4Address) {
+                            targets.add(bcast);
+                        }
+                    }
+                }
+            }
+        } catch (Exception ignored) {
+            // Fallback to global broadcast below
+        }
+
+        try {
+            targets.add(InetAddress.getByName("255.255.255.255"));
+        } catch (Exception ignored) {
+            // Ignore
+        }
+
+        for (InetAddress target : targets) {
+            try {
+                DatagramPacket pkt = new DatagramPacket(data, data.length, target, DISCOVERY_PORT);
+                ds.send(pkt);
+            } catch (IOException ignored) {
+                // Ignore per-interface broadcast failure
+            }
+        }
+    }
+
+    private void parseAndRecordUdpRoom(String msg, String senderIp) {
+        String[] parts = msg.split("\\|", -1);
+        if (parts.length < 7) return;
+        String code = parts[1].trim();
+        int rmPort = parseIntSafe(parts[2].trim(), port);
+        String hostName = parts[3].trim();
+        int players = parseIntSafe(parts[4].trim(), 1);
+        boolean started = "true".equalsIgnoreCase(parts[5].trim()) || "1".equals(parts[5].trim());
+        int wave = parseIntSafe(parts[6].trim(), 1);
+
+        if (code.isEmpty() || rmPort <= 0 || rmPort > 65535) return;
+        if (hostName.isEmpty()) hostName = "Хост";
+        if (players < 1) players = 1;
+        if (wave < 1) wave = 1;
+
+        long now = System.currentTimeMillis();
+        String key = senderIp + ":" + rmPort + ":" + code;
+        discoveredRooms.put(key, new DiscoveredRoom(code, senderIp, rmPort, hostName, players, started, wave, now));
+    }
+
+    // === Active Discovery (UDP WHOIS + Fast LAN /24 Sweep) ===
+
+    private void runActiveDiscovery() {
+        synchronized (scanLock) {
+            long now = System.currentTimeMillis();
+            if (scanInProgress || (now - lastScanEndMs) < SCAN_COOLDOWN_MS) {
+                return;
+            }
+            scanInProgress = true;
+        }
+
+        ExecutorService scanPool = null;
+        try {
+            // 1. Instant UDP WHOIS broadcast
+            sendUdpBroadcast("HRUM_WHOIS");
+
+            // 2. Collect up to 2 LAN /24 subnets (skipping cellular/VPN/tunnel interfaces)
+            List<String> subnets = getScanSubnetPrefixes();
+            if (subnets.isEmpty()) {
+                try {
+                    Thread.sleep(220L);
+                } catch (InterruptedException ignored) {
+                    Thread.currentThread().interrupt();
+                }
+                return;
+            }
+
+            Set<String> localIps = getLocalIpSet();
+            List<String> targets = new ArrayList<>(subnets.size() * 254);
+
+            // Scan .1 (gateway / mobile hotspot host) FIRST for near-instant hotspot discovery
+            for (String prefix : subnets) {
+                String gw = prefix + "1";
+                if (!localIps.contains(gw)) {
+                    targets.add(gw);
+                }
+            }
+            for (String prefix : subnets) {
+                for (int host = 2; host <= 254; host++) {
+                    String ip = prefix + host;
+                    if (!localIps.contains(ip)) {
+                        targets.add(ip);
+                    }
+                }
+            }
+
+            final long deadline = System.currentTimeMillis() + 1800L;
+            scanPool = Executors.newFixedThreadPool(32, r -> {
+                Thread t = new Thread(r, "HrumCoopScan");
+                t.setDaemon(true);
+                return t;
+            });
+
+            for (final String targetIp : targets) {
+                scanPool.execute(() -> {
+                    if (!running || System.currentTimeMillis() > deadline) {
+                        return;
+                    }
+                    boolean open = false;
+                    try (Socket s = new Socket()) {
+                        s.connect(new InetSocketAddress(targetIp, port), 220);
+                        open = true;
+                    } catch (IOException ignored) {
+                        // Host unreachable or port closed
+                    }
+                    if (open && running && System.currentTimeMillis() <= deadline + 400L) {
+                        probePeerInfo(targetIp, port);
+                    }
+                });
+            }
+
+            scanPool.shutdown();
+            long waitMs = Math.max(100L, deadline - System.currentTimeMillis());
+            try {
+                scanPool.awaitTermination(waitMs, TimeUnit.MILLISECONDS);
+            } catch (InterruptedException ignored) {
+                Thread.currentThread().interrupt();
+            }
+        } finally {
+            if (scanPool != null) {
+                scanPool.shutdownNow();
+            }
+            synchronized (scanLock) {
+                scanInProgress = false;
+                lastScanEndMs = System.currentTimeMillis();
+            }
+        }
+    }
+
+    private void probePeerInfo(String ip, int targetPort) {
+        HttpURLConnection conn = null;
+        try {
+            URL url = new URL("http://" + ip + ":" + targetPort + "/api/coop/info?localOnly=1");
+            conn = (HttpURLConnection) url.openConnection();
+            conn.setRequestMethod("GET");
+            conn.setConnectTimeout(350);
+            conn.setReadTimeout(650);
+            conn.setUseCaches(false);
+            int status = conn.getResponseCode();
+            if (status < 200 || status >= 300) {
+                return;
+            }
+            String json = readStreamToString(conn.getInputStream(), 65536);
+            String roomsRaw = extractJsonFieldRaw(json, "rooms");
+            if (roomsRaw != null) {
+                parseRoomsArray(roomsRaw, ip, targetPort);
+            }
+        } catch (Exception ignored) {
+            // Ignore unreachable or non-HrumNorka peer
+        } finally {
+            if (conn != null) {
+                conn.disconnect();
+            }
+        }
+    }
+
+    private void parseRoomsArray(String roomsRaw, String peerIp, int peerPort) {
+        if (roomsRaw == null || roomsRaw.isEmpty()) return;
+        int len = roomsRaw.length();
+        int i = skipWs(roomsRaw, 0, len);
+        if (i >= len || roomsRaw.charAt(i) != '[') return;
+        i++;
+
+        long now = System.currentTimeMillis();
+        while (i < len) {
+            i = skipWs(roomsRaw, i, len);
+            if (i >= len || roomsRaw.charAt(i) == ']') break;
+            if (roomsRaw.charAt(i) == ',') {
+                i++;
+                continue;
+            }
+            int elemEnd = findValueEnd(roomsRaw, i, len);
+            if (elemEnd < 0) break;
+
+            String elem = roomsRaw.substring(i, elemEnd).trim();
+            i = elemEnd;
+
+            if (!elem.startsWith("{")) continue;
+            // Skip remote/relayed rooms to prevent discovery feedback loops
+            String isLocalRaw = extractJsonFieldRaw(elem, "isLocal");
+            if ("false".equals(isLocalRaw)) continue;
+
+            String code = extractString(elem, "code", "").trim();
+            if (code.isEmpty()) continue;
+            String hostName = extractString(elem, "hostName", "Хост").trim();
+            if (hostName.isEmpty()) hostName = "Хост";
+            int players = Math.max(1, extractInt(elem, "players", 1));
+            boolean started = "true".equals(extractJsonFieldRaw(elem, "started"));
+            int wave = Math.max(1, extractInt(elem, "wave", 1));
+
+            String key = peerIp + ":" + peerPort + ":" + code;
+            discoveredRooms.put(key, new DiscoveredRoom(code, peerIp, peerPort, hostName, players, started, wave, now));
+        }
+    }
+
+    private static boolean isExcludedInterfaceName(String name) {
+        if (name == null) return false;
+        String lower = name.toLowerCase(Locale.US);
+        return lower.startsWith("rmnet")
+            || lower.startsWith("ccmni")
+            || lower.startsWith("pdp")
+            || lower.startsWith("tun")
+            || lower.startsWith("tap")
+            || lower.startsWith("ppp")
+            || lower.startsWith("dummy")
+            || lower.startsWith("lo")
+            || lower.startsWith("v4-");
+    }
+
+    private static boolean isPreferredLanInterfaceName(String name) {
+        if (name == null) return false;
+        String lower = name.toLowerCase(Locale.US);
+        return lower.startsWith("wlan")
+            || lower.startsWith("ap")
+            || lower.startsWith("swlan")
+            || lower.startsWith("eth");
+    }
+
+    private static boolean isPrivate172(String ip) {
+        if (ip == null || !ip.startsWith("172.")) return false;
+        int dot2 = ip.indexOf('.', 4);
+        if (dot2 < 0) return false;
+        int second = parseIntSafe(ip.substring(4, dot2), -1);
+        return second >= 16 && second <= 31;
+    }
+
+    private static int lanPriority(String nicName, String ip) {
+        int score = 0;
+        if (isPreferredLanInterfaceName(nicName)) score += 100;
+        if (ip.startsWith("192.168.")) score += 40;
+        else if (isPrivate172(ip)) score += 25;
+        else if (ip.startsWith("10.")) score += 15;
+        return score;
+    }
+
+    private static final class ScoredStr {
+        final int score;
+        final String value;
+
+        ScoredStr(int score, String value) {
+            this.score = score;
+            this.value = value;
+        }
+    }
+
+    private static List<String> getScanSubnetPrefixes() {
+        List<ScoredStr> candidates = new ArrayList<>();
+        try {
+            Enumeration<NetworkInterface> nics = NetworkInterface.getNetworkInterfaces();
+            if (nics != null) {
+                while (nics.hasMoreElements()) {
+                    NetworkInterface nic = nics.nextElement();
+                    if (!nic.isUp() || nic.isLoopback()) continue;
+                    String nicName = nic.getName();
+                    if (isExcludedInterfaceName(nicName)) continue;
+
+                    Enumeration<InetAddress> addrs = nic.getInetAddresses();
+                    while (addrs.hasMoreElements()) {
+                        InetAddress addr = addrs.nextElement();
+                        if (!(addr instanceof Inet4Address) || addr.isLoopbackAddress()) continue;
+                        String ip = addr.getHostAddress();
+                        if (ip == null || ip.startsWith("127.") || ip.startsWith("169.254.")) continue;
+                        if (!(ip.startsWith("192.168.") || isPrivate172(ip) || ip.startsWith("10."))) continue;
+                        int lastDot = ip.lastIndexOf('.');
+                        if (lastDot < 0) continue;
+                        String prefix = ip.substring(0, lastDot + 1);
+                        candidates.add(new ScoredStr(lanPriority(nicName, ip), prefix));
+                    }
+                }
+            }
+        } catch (Exception ignored) {
+            // Ignore network enumeration issues
+        }
+
+        Collections.sort(candidates, (a, b) -> Integer.compare(b.score, a.score));
+        List<String> result = new ArrayList<>(2);
+        for (ScoredStr entry : candidates) {
+            String prefix = entry.value;
+            if (!result.contains(prefix)) {
+                result.add(prefix);
+                if (result.size() >= 2) break;
+            }
+        }
+        return result;
+    }
+
+    // === HTTP Client Handler ===
 
     private void handleClient(Socket socket) {
         try {
@@ -239,13 +704,15 @@ public class LocalCoopServer {
             }
 
             String cleanPath = rawTarget;
+            String queryString = "";
             int qPos = cleanPath.indexOf('?');
             if (qPos >= 0) {
+                queryString = cleanPath.substring(qPos + 1);
                 cleanPath = cleanPath.substring(0, qPos);
             }
 
             if (cleanPath.startsWith("/api/coop/")) {
-                handleApi(out, method, cleanPath, bodyText);
+                handleApi(out, method, cleanPath, queryString, bodyText);
             } else if ("GET".equals(method)) {
                 handleStaticAsset(out, cleanPath);
             } else {
@@ -264,35 +731,167 @@ public class LocalCoopServer {
         }
     }
 
-    private void handleApi(OutputStream out, String method, String path, String body) throws IOException {
+    private String buildInfoResponseJson(boolean localOnly) {
+        cleanupRooms();
+        List<String> ips = getLanIPv4Addresses();
+        String primaryLanIp = ips.isEmpty() ? "" : ips.get(0);
+        String localServerBase = primaryLanIp.isEmpty() ? "" : ("http://" + primaryLanIp + ":" + port);
+
+        StringBuilder sb = new StringBuilder(512);
+        sb.append("{\"ok\":true,\"port\":").append(port).append(",\"lanIps\":[");
+        for (int i = 0; i < ips.size(); i++) {
+            if (i > 0) sb.append(',');
+            sb.append(jsonQuote(ips.get(i)));
+        }
+        sb.append("],\"rooms\":[");
+
+        Set<String> seen = new HashSet<>();
+        boolean first = true;
+        for (Room rm : rooms.values()) {
+            synchronized (rm) {
+                String dedupKey = localServerBase + ":" + rm.code;
+                seen.add(dedupKey);
+                if (!first) sb.append(',');
+                first = false;
+                sb.append("{\"code\":").append(jsonQuote(rm.code))
+                  .append(",\"hostName\":").append(jsonQuote(rm.hostName))
+                  .append(",\"players\":").append(rm.guestConnected ? 2 : 1)
+                  .append(",\"started\":").append(rm.started)
+                  .append(",\"wave\":").append(rm.wave)
+                  .append(",\"isLocal\":true")
+                  .append(",\"ip\":").append(jsonQuote(primaryLanIp))
+                  .append(",\"serverBase\":").append(jsonQuote(localServerBase))
+                  .append('}');
+            }
+        }
+
+        if (!localOnly) {
+            long now = System.currentTimeMillis();
+            for (Map.Entry<String, DiscoveredRoom> entry : discoveredRooms.entrySet()) {
+                DiscoveredRoom dr = entry.getValue();
+                if ((now - dr.lastSeenMs) > DISCOVERED_TTL_MS) {
+                    discoveredRooms.remove(entry.getKey(), dr);
+                    continue;
+                }
+                String remoteBase = "http://" + dr.ip + ":" + dr.port;
+                String dedupKey = remoteBase + ":" + dr.code;
+                if (!seen.add(dedupKey)) {
+                    continue;
+                }
+                if (!first) sb.append(',');
+                first = false;
+                sb.append("{\"code\":").append(jsonQuote(dr.code))
+                  .append(",\"hostName\":").append(jsonQuote(dr.hostName))
+                  .append(",\"players\":").append(dr.players)
+                  .append(",\"started\":").append(dr.started)
+                  .append(",\"wave\":").append(dr.wave)
+                  .append(",\"isLocal\":false")
+                  .append(",\"ip\":").append(jsonQuote(dr.ip))
+                  .append(",\"serverBase\":").append(jsonQuote(remoteBase))
+                  .append('}');
+            }
+        }
+
+        sb.append("]}");
+        return sb.toString();
+    }
+
+    private void handleApi(OutputStream out, String method, String path, String queryString, String body) throws IOException {
         cleanupRooms();
         long now = System.currentTimeMillis();
 
         // 1. GET /api/coop/info
         if ("GET".equals(method) && "/api/coop/info".equals(path)) {
-            List<String> ips = getLanIPv4Addresses();
-            StringBuilder sb = new StringBuilder(256);
-            sb.append("{\"ok\":true,\"port\":").append(port).append(",\"lanIps\":[");
-            for (int i = 0; i < ips.size(); i++) {
-                if (i > 0) sb.append(',');
-                sb.append(jsonQuote(ips.get(i)));
+            boolean localOnly = "1".equals(extractQueryParam(queryString, "localOnly"));
+            sendJson(out, 200, "OK", buildInfoResponseJson(localOnly));
+            return;
+        }
+
+        // 1b. GET /api/coop/discover
+        if ("GET".equals(method) && "/api/coop/discover".equals(path)) {
+            runActiveDiscovery();
+            sendJson(out, 200, "OK", buildInfoResponseJson(false));
+            return;
+        }
+
+        // 1c. POST /api/coop/signal (Server-side ntfy.sh proxy without browser Origin header)
+        if ("POST".equals(method) && "/api/coop/signal".equals(path)) {
+            String topic = extractString(body, "topic", "").trim();
+            String signalBody = extractString(body, "body", null);
+            if (!SAFE_TOPIC_PATTERN.matcher(topic).matches() || signalBody == null || signalBody.length() > 65536) {
+                sendJson(out, 400, "Bad Request", "{\"ok\":false,\"status\":400,\"error\":\"Некорректные параметры сигналинга\"}");
+                return;
             }
-            sb.append("],\"rooms\":[");
-            boolean first = true;
-            for (Room rm : rooms.values()) {
-                synchronized (rm) {
-                    if (!first) sb.append(',');
-                    first = false;
-                    sb.append("{\"code\":").append(jsonQuote(rm.code))
-                      .append(",\"hostName\":").append(jsonQuote(rm.hostName))
-                      .append(",\"players\":").append(rm.guestConnected ? 2 : 1)
-                      .append(",\"started\":").append(rm.started)
-                      .append(",\"wave\":").append(rm.wave)
-                      .append('}');
+            HttpURLConnection conn = null;
+            try {
+                URL url = new URL(NTFY_BASE_V2 + topic);
+                conn = (HttpURLConnection) url.openConnection();
+                conn.setRequestMethod("POST");
+                conn.setConnectTimeout(3500);
+                conn.setReadTimeout(4500);
+                conn.setDoOutput(true);
+                conn.setUseCaches(false);
+                conn.setRequestProperty("Content-Type", "text/plain; charset=utf-8");
+                conn.setRequestProperty("User-Agent", "HrumNorka/1.3");
+
+                byte[] payloadBytes = signalBody.getBytes(StandardCharsets.UTF_8);
+                conn.setFixedLengthStreamingMode(payloadBytes.length);
+                try (OutputStream os = conn.getOutputStream()) {
+                    os.write(payloadBytes);
+                    os.flush();
                 }
+
+                int status = conn.getResponseCode();
+                InputStream respStream = status >= 400 ? conn.getErrorStream() : conn.getInputStream();
+                if (respStream != null) {
+                    readStreamToString(respStream, 4096);
+                }
+
+                if (status >= 200 && status < 300) {
+                    sendJson(out, 200, "OK", "{\"ok\":true,\"status\":" + status + "}");
+                } else {
+                    sendJson(out, 200, "OK", "{\"ok\":false,\"status\":" + status + ",\"error\":\"Ошибка сигналинга (" + status + ")\"}");
+                }
+            } catch (Exception e) {
+                sendJson(out, 200, "OK", "{\"ok\":false,\"status\":0,\"error\":\"Нет связи с сервером сигналинга\"}");
+            } finally {
+                if (conn != null) conn.disconnect();
             }
-            sb.append("]}");
-            sendJson(out, 200, "OK", sb.toString());
+            return;
+        }
+
+        // 1d. GET /api/coop/signal?topic=<topic>
+        if ("GET".equals(method) && "/api/coop/signal".equals(path)) {
+            String topic = extractQueryParam(queryString, "topic");
+            if (topic == null || !SAFE_TOPIC_PATTERN.matcher(topic.trim()).matches()) {
+                sendJson(out, 400, "Bad Request", "{\"ok\":false,\"status\":400,\"error\":\"Некорректный topic\"}");
+                return;
+            }
+            topic = topic.trim();
+            HttpURLConnection conn = null;
+            try {
+                URL url = new URL(NTFY_BASE_V2 + topic + "/raw?poll=1&since=10m");
+                conn = (HttpURLConnection) url.openConnection();
+                conn.setRequestMethod("GET");
+                conn.setConnectTimeout(3500);
+                conn.setReadTimeout(4500);
+                conn.setUseCaches(false);
+                conn.setRequestProperty("User-Agent", "HrumNorka/1.3");
+
+                int status = conn.getResponseCode();
+                if (status >= 200 && status < 300) {
+                    String text = readStreamToString(conn.getInputStream(), 262144);
+                    sendJson(out, 200, "OK", "{\"ok\":true,\"text\":" + jsonQuote(text) + "}");
+                } else {
+                    InputStream errStream = conn.getErrorStream();
+                    if (errStream != null) readStreamToString(errStream, 4096);
+                    sendJson(out, 200, "OK", "{\"ok\":false,\"status\":" + status + ",\"error\":\"Ошибка сигналинга (" + status + ")\"}");
+                }
+            } catch (Exception e) {
+                sendJson(out, 200, "OK", "{\"ok\":false,\"status\":0,\"error\":\"Нет связи с сервером сигналинга\"}");
+            } finally {
+                if (conn != null) conn.disconnect();
+            }
             return;
         }
 
@@ -303,17 +902,22 @@ public class LocalCoopServer {
             if (hostName.length() > 24) hostName = hostName.substring(0, 24);
 
             String code = null;
+            Room createdRoom = null;
             for (int attempt = 0; attempt < 50; attempt++) {
                 String candidate = String.valueOf(1000 + rng.nextInt(9000));
                 Room fresh = new Room(candidate, hostName, now);
                 if (rooms.putIfAbsent(candidate, fresh) == null) {
                     code = candidate;
+                    createdRoom = fresh;
                     break;
                 }
             }
             if (code == null) {
                 sendJson(out, 503, "Service Unavailable", "{\"ok\":false,\"error\":\"Нет свободных кодов комнат\"}");
                 return;
+            }
+            if (createdRoom != null) {
+                sendUdpBroadcast(formatRoomBeacon(createdRoom));
             }
             String resp = "{\"ok\":true,\"code\":" + jsonQuote(code) + ",\"role\":\"host\",\"playerId\":\"p1\"}";
             sendJson(out, 200, "OK", resp);
@@ -531,42 +1135,105 @@ public class LocalCoopServer {
                 rooms.remove(entry.getKey(), rm);
             }
         }
+        for (Map.Entry<String, DiscoveredRoom> entry : discoveredRooms.entrySet()) {
+            DiscoveredRoom dr = entry.getValue();
+            if ((now - dr.lastSeenMs) > DISCOVERED_TTL_MS) {
+                discoveredRooms.remove(entry.getKey(), dr);
+            }
+        }
     }
 
     private static List<String> getLanIPv4Addresses() {
-        List<String> result = new ArrayList<>();
+        List<ScoredStr> scored = new ArrayList<>();
         try {
             Enumeration<NetworkInterface> nics = NetworkInterface.getNetworkInterfaces();
-            if (nics == null) return result;
-            while (nics.hasMoreElements()) {
-                NetworkInterface nic = nics.nextElement();
-                if (!nic.isUp() || nic.isLoopback()) continue;
-                Enumeration<InetAddress> addrs = nic.getInetAddresses();
-                while (addrs.hasMoreElements()) {
-                    InetAddress addr = addrs.nextElement();
-                    if (!(addr instanceof Inet4Address) || addr.isLoopbackAddress()) continue;
-                    String ip = addr.getHostAddress();
-                    if (ip == null || ip.startsWith("127.") || ip.startsWith("169.254.")) continue;
-                    if (!result.contains(ip)) {
-                        result.add(ip);
+            if (nics != null) {
+                while (nics.hasMoreElements()) {
+                    NetworkInterface nic = nics.nextElement();
+                    if (!nic.isUp() || nic.isLoopback()) continue;
+                    String nicName = nic.getName();
+                    if (isExcludedInterfaceName(nicName)) continue;
+                    Enumeration<InetAddress> addrs = nic.getInetAddresses();
+                    while (addrs.hasMoreElements()) {
+                        InetAddress addr = addrs.nextElement();
+                        if (!(addr instanceof Inet4Address) || addr.isLoopbackAddress()) continue;
+                        String ip = addr.getHostAddress();
+                        if (ip == null || ip.startsWith("127.") || ip.startsWith("169.254.")) continue;
+                        scored.add(new ScoredStr(lanPriority(nicName, ip), ip));
                     }
                 }
             }
         } catch (Exception ignored) {
             // Ignore network interface enumeration issues
         }
-        List<String> sorted = new ArrayList<>(result.size());
-        for (String ip : result) {
-            if (ip.startsWith("192.168.")) {
-                sorted.add(ip);
+        Collections.sort(scored, (a, b) -> Integer.compare(b.score, a.score));
+        List<String> result = new ArrayList<>(scored.size());
+        for (ScoredStr entry : scored) {
+            if (!result.contains(entry.value)) {
+                result.add(entry.value);
             }
         }
-        for (String ip : result) {
-            if (!ip.startsWith("192.168.")) {
-                sorted.add(ip);
+        return result;
+    }
+
+    private static Set<String> getLocalIpSet() {
+        Set<String> set = new HashSet<>();
+        set.add("127.0.0.1");
+        try {
+            Enumeration<NetworkInterface> nics = NetworkInterface.getNetworkInterfaces();
+            if (nics != null) {
+                while (nics.hasMoreElements()) {
+                    NetworkInterface nic = nics.nextElement();
+                    Enumeration<InetAddress> addrs = nic.getInetAddresses();
+                    while (addrs.hasMoreElements()) {
+                        InetAddress addr = addrs.nextElement();
+                        if (addr instanceof Inet4Address) {
+                            String ip = addr.getHostAddress();
+                            if (ip != null) set.add(ip);
+                        }
+                    }
+                }
+            }
+        } catch (Exception ignored) {
+            // Ignore
+        }
+        return set;
+    }
+
+    private static String extractQueryParam(String query, String key) {
+        if (query == null || query.isEmpty() || key == null) return null;
+        String[] pairs = query.split("&");
+        for (String pair : pairs) {
+            int eq = pair.indexOf('=');
+            String k = eq >= 0 ? pair.substring(0, eq) : pair;
+            String v = eq >= 0 ? pair.substring(eq + 1) : "";
+            try {
+                k = URLDecoder.decode(k, "UTF-8");
+                if (key.equals(k)) {
+                    return URLDecoder.decode(v, "UTF-8");
+                }
+            } catch (Exception ignored) {
+                if (key.equals(k)) {
+                    return v;
+                }
             }
         }
-        return sorted;
+        return null;
+    }
+
+    private static String readStreamToString(InputStream is, int maxBytes) throws IOException {
+        if (is == null) return "";
+        try (InputStream in = is) {
+            ByteArrayOutputStream buf = new ByteArrayOutputStream(1024);
+            byte[] tmp = new byte[4096];
+            int total = 0;
+            int n;
+            while (total < maxBytes && (n = in.read(tmp, 0, Math.min(tmp.length, maxBytes - total))) > 0) {
+                buf.write(tmp, 0, n);
+                total += n;
+            }
+            return new String(buf.toByteArray(), StandardCharsets.UTF_8);
+        }
     }
 
     private static String guessMimeType(String path) {
@@ -819,6 +1486,12 @@ public class LocalCoopServer {
     private static void closeQuietly(ServerSocket ss) {
         if (ss != null) {
             try { ss.close(); } catch (IOException ignored) {}
+        }
+    }
+
+    private static void closeQuietly(DatagramSocket ds) {
+        if (ds != null) {
+            try { ds.close(); } catch (Exception ignored) {}
         }
     }
 }
