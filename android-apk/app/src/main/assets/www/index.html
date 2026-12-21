@@ -129,7 +129,7 @@ body {
   text-overflow: ellipsis;
 }
 
-/* Верхний центр: Босс-бар (Minecraft Ender Dragon) + баннер уровня */
+/* Верхний центр: баннер уведомлений уровня (отдельно от босс-бара) */
 .hud-top-stack {
   position: absolute;
   top: 12px;
@@ -139,19 +139,32 @@ body {
   flex-direction: column;
   align-items: center;
   gap: 8px;
-  width: min(540px, calc(100vw - 560px));
-  min-width: 320px;
+  width: min(500px, calc(100vw - 560px));
+  min-width: 280px;
+  z-index: 11;
+}
+
+body.boss-visible:not(.touch-active) .hud-top-stack {
+  top: 102px;
 }
 
 .boss-hud {
-  width: 100%;
-  padding: 10px 14px 12px;
+  position: fixed;
+  top: 12px;
+  left: 50%;
+  width: min(500px, calc(100vw - 560px));
+  min-width: 280px;
+  padding: 8px 13px 10px;
   background: #231017;
   border: 3px solid var(--border-dark);
   box-shadow:
     inset 3px 3px 0 rgba(255, 130, 160, 0.18),
     inset -3px -3px 0 rgba(0, 0, 0, 0.58),
     0 5px 0 rgba(0, 0, 0, 0.74);
+  z-index: 12;
+  transform: translate(calc(-50% + var(--hud-dx, 0px)), var(--hud-dy, 0px)) scale(var(--hud-scale, 1));
+  transform-origin: center top;
+  opacity: var(--hud-opacity, 1);
 }
 
 .boss-hud.enraged {
@@ -392,6 +405,9 @@ body {
   align-items: center;
   gap: 12px;
   padding: 10px 14px;
+  transform: translate(var(--hud-dx, 0px), var(--hud-dy, 0px)) scale(var(--hud-scale, 1));
+  transform-origin: center bottom;
+  opacity: var(--hud-opacity, 1);
 }
 
 /* Портрет хомячка (78x78 рамка, 68x68 canvas) */
@@ -1544,6 +1560,32 @@ kbd {
 .title-footer-row {
   display: flex;
   justify-content: center;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.skins-entry-btn {
+  border-color: var(--border-gold);
+  color: #fef08a;
+  background: #2b1a0c;
+}
+
+.skins-entry-btn:hover {
+  background: #3d240f;
+  border-color: var(--border-bright);
+}
+
+.hud-editor-entry-btn {
+  border-color: var(--sky);
+  color: #bae6fd;
+  background: #122433;
+}
+
+.hud-editor-entry-btn:hover {
+  background: #1a354b;
+  border-color: #7dd3fc;
+  color: #ffffff;
 }
 
 .touch-toggle-btn {
@@ -1580,6 +1622,9 @@ kbd {
   padding: 4px 6px;
   pointer-events: auto;
   z-index: 12;
+  transform: translate(var(--hud-dx, 0px), var(--hud-dy, 0px)) scale(var(--hud-scale, 1));
+  transform-origin: right top;
+  opacity: var(--hud-opacity, 1);
 }
 
 .zoom-btn {
@@ -1670,6 +1715,9 @@ body.touch-active .zoom-val {
     0 4px 0 rgba(0, 0, 0, 0.65);
   display: grid;
   place-items: center;
+  transform: translate(var(--hud-dx, 0px), var(--hud-dy, 0px)) scale(var(--hud-scale, 1));
+  transform-origin: center center;
+  opacity: var(--hud-opacity, 1);
 }
 
 .touch-joy-knob {
@@ -1716,6 +1764,9 @@ body.touch-active .zoom-val {
   overflow: hidden;
   touch-action: none;
   cursor: pointer;
+  transform: translate(var(--hud-dx, 0px), var(--hud-dy, 0px)) scale(var(--hud-scale, 1));
+  transform-origin: center center;
+  opacity: var(--hud-opacity, 1);
 }
 
 .touch-btn-claw {
@@ -1747,7 +1798,8 @@ body.touch-active .zoom-val {
 }
 
 .touch-btn.pressed {
-  transform: scale(0.93) translateY(2px);
+  transform: translate(var(--hud-dx, 0px), calc(var(--hud-dy, 0px) + 2px))
+    scale(calc(var(--hud-scale, 1) * 0.93));
   filter: brightness(1.22);
 }
 
@@ -1821,6 +1873,7 @@ body.touch-active .hud-dock {
   padding: 4px 7px;
   gap: 5px;
   flex-wrap: nowrap;
+  transform-origin: left top;
 }
 
 body.touch-active .portrait-frame {
@@ -1931,32 +1984,519 @@ body.touch-active .hud-level-corner {
 }
 
 body.touch-active .hud-top-stack {
-  top: 76px;
+  top: 74px;
   left: 50%;
   transform: translateX(-50%);
-  width: min(340px, calc(100vw - 380px));
-  min-width: 220px;
+  width: min(320px, calc(100vw - 410px));
+  min-width: 200px;
 }
 
+/* Компактный босс-бар в НИЖНЕМ ЦЕНТРЕ на тач/мобильных — между джойстиком и 3 кнопками! */
 body.touch-active .boss-hud {
-  padding: 6px 10px 7px;
+  position: fixed;
+  top: auto;
+  bottom: max(10px, env(safe-area-inset-bottom));
+  left: 50%;
+  width: min(316px, calc(100vw - 415px));
+  min-width: 196px;
+  padding: 3px 8px 3px;
+  transform: translate(calc(-50% + var(--hud-dx, 0px)), var(--hud-dy, 0px)) scale(var(--hud-scale, 1));
+  transform-origin: center bottom;
+  opacity: var(--hud-opacity, 1);
+  z-index: 15;
+}
+
+body.touch-active .boss-header {
+  gap: 5px;
+  margin-bottom: 2px;
+}
+
+body.touch-active .boss-crown-img {
+  width: 15px;
+  height: 13px;
 }
 
 body.touch-active .boss-name {
-  font-size: 12.5px;
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 body.touch-active .boss-hp-text {
-  font-size: 12px;
+  font-size: 11px;
+  white-space: nowrap;
 }
 
 body.touch-active .boss-track {
-  height: 12px;
+  height: 9px;
+  border-width: 2px;
 }
 
 body.touch-active .boss-status {
-  font-size: 10.5px;
+  margin-top: 2px;
+  font-size: 9.5px;
+  padding: 0 6px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* ==================== ЭКРАН СКИНОВ И ДОСТИЖЕНИЙ ==================== */
+
+.skins-card {
+  width: min(820px, 100%);
+  max-height: 92vh;
+  overflow-y: auto;
+  text-align: left;
+  box-shadow:
+    inset 4px 4px 0 rgba(254, 240, 138, 0.14),
+    inset -4px -4px 0 rgba(0, 0, 0, 0.55),
+    0 0 0 3px var(--border-gold),
+    0 12px 0 rgba(0, 0, 0, 0.72);
+}
+
+.skins-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+  flex-wrap: wrap;
+}
+
+.skins-title {
+  margin-bottom: 0;
+  color: #fde047;
+}
+
+.skins-count-badge {
+  padding: 6px 12px;
+  font-size: 13px;
+  font-weight: 700;
+  color: #fef08a;
+  background: #140c08;
+  border: 2px solid var(--border-gold);
+  box-shadow: 0 3px 0 #0a0503;
+}
+
+.skins-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.skin-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px;
+  background: #180f0a;
+  border: 3px solid #3c291d;
+  box-shadow:
+    inset 2px 2px 0 rgba(255, 224, 178, 0.08),
+    0 4px 0 #0b0603;
+}
+
+.skin-card.unlocked {
+  border-color: #6b4b32;
+}
+
+.skin-card.equipped {
+  background: #172a1c;
+  border-color: var(--emerald);
+  box-shadow:
+    inset 2px 2px 0 rgba(74, 222, 128, 0.2),
+    0 0 0 1px #15803d,
+    0 4px 0 #07170c;
+}
+
+.skin-card.locked {
+  background: #140d0a;
+  border-color: #2f2017;
+}
+
+.skin-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.skin-preview-wrap {
+  width: 60px;
+  height: 60px;
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  background: #100906;
+  border: 2px solid #4e3423;
+  margin: 0 auto;
+}
+
+.skin-card.equipped .skin-preview-wrap {
+  border-color: var(--emerald);
+}
+
+.skin-card.locked .skin-preview-wrap canvas {
+  filter: grayscale(0.55) brightness(0.72);
+}
+
+.skin-preview-canvas {
+  width: 52px;
+  height: 52px;
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+}
+
+.skin-status-pill {
+  align-self: flex-start;
   padding: 2px 6px;
+  font-size: 9.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  border: 2px solid #3c291d;
+  background: #120b07;
+  color: var(--text-muted);
+}
+
+.skin-status-pill.equipped {
+  border-color: var(--emerald);
+  background: #13351d;
+  color: #bbf7d0;
+}
+
+.skin-status-pill.unlocked {
+  border-color: var(--border-gold);
+  background: #2f1f0c;
+  color: #fef08a;
+}
+
+.skin-status-pill.locked {
+  border-color: #52382b;
+  color: #b59980;
+}
+
+.skin-name {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--text-main);
+  text-align: center;
+}
+
+.skin-desc {
+  font-size: 10.5px;
+  line-height: 1.3;
+  color: var(--text-muted);
+  text-align: center;
+  min-height: 28px;
+}
+
+.skin-ach-box {
+  padding: 5px 6px;
+  background: #110a06;
+  border: 2px solid #2d1e15;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.skin-ach-title {
+  font-size: 10px;
+  font-weight: 700;
+  color: #fde68a;
+}
+
+.skin-ach-desc {
+  font-size: 10px;
+  line-height: 1.25;
+  color: var(--text-soft);
+}
+
+.skin-progress-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 2px;
+}
+
+.skin-progress-track {
+  flex: 1;
+  height: 7px;
+  background: #0a0604;
+  border: 1px solid #3c291d;
+  overflow: hidden;
+}
+
+.skin-progress-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #d97706 0%, #facc15 100%);
+}
+
+.skin-card.unlocked .skin-progress-fill,
+.skin-card.equipped .skin-progress-fill {
+  background: linear-gradient(90deg, #22c55e 0%, #86efac 100%);
+}
+
+.skin-progress-text {
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--text-soft);
+  white-space: nowrap;
+}
+
+.skin-action-btn {
+  margin-top: auto;
+  width: 100%;
+  min-width: 0;
+  padding: 7px 8px;
+  font-size: 11.5px;
+}
+
+.skin-action-btn[disabled] {
+  opacity: 0.65;
+  cursor: default;
+  filter: saturate(0.4);
+}
+
+.skins-footer {
+  display: flex;
+  justify-content: center;
+}
+
+/* ==================== ТОСТ ДОСТИЖЕНИЙ ==================== */
+
+.ach-toast {
+  position: fixed;
+  top: 14px;
+  right: 14px;
+  z-index: 36;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: min(320px, calc(100vw - 28px));
+  padding: 8px 12px;
+  background: #23160c;
+  border: 3px solid var(--gold);
+  box-shadow:
+    inset 2px 2px 0 rgba(254, 240, 138, 0.25),
+    0 5px 0 #0a0502;
+  pointer-events: none;
+  animation: bannerDrop 0.22s steps(4) both;
+}
+
+body.touch-active .ach-toast {
+  top: 66px;
+  right: 14px;
+  max-width: min(270px, calc(100vw - 28px));
+  padding: 6px 9px;
+}
+
+.ach-toast-icon {
+  width: 40px;
+  height: 40px;
+  flex-shrink: 0;
+  background: #130b06;
+  border: 2px solid var(--border-gold);
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+}
+
+.ach-toast-body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.ach-toast-title {
+  font-size: 11.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: #fde047;
+  text-shadow: 1px 1px 0 #000000;
+}
+
+.ach-toast-desc {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text-main);
+  line-height: 1.25;
+}
+
+/* ==================== ИНТЕРАКТИВНЫЙ РЕДАКТОР HUD ==================== */
+
+.hud-editor {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  background: rgba(8, 5, 3, 0.24);
+  pointer-events: auto;
+  touch-action: none;
+}
+
+.hud-editor-boxes {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.hud-ed-box {
+  position: fixed;
+  border: 2px dashed rgba(250, 204, 21, 0.78);
+  background: rgba(250, 204, 21, 0.08);
+  pointer-events: auto;
+  cursor: grab;
+  touch-action: none;
+  box-sizing: border-box;
+  z-index: 41;
+}
+
+.hud-ed-box:hover {
+  border-color: #fde047;
+  background: rgba(250, 204, 21, 0.16);
+}
+
+.hud-ed-box.selected {
+  border: 3px solid #facc15;
+  background: rgba(250, 204, 21, 0.18);
+  box-shadow: 0 0 0 2px #0c0603, 0 0 12px rgba(250, 204, 21, 0.45);
+  z-index: 42;
+}
+
+.hud-ed-box.dragging {
+  cursor: grabbing;
+  border-color: #4ade80;
+  background: rgba(74, 222, 128, 0.18);
+}
+
+.hud-ed-box-label {
+  position: absolute;
+  top: -18px;
+  left: 0;
+  padding: 1px 6px;
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  white-space: nowrap;
+  color: #1c1005;
+  background: #facc15;
+  border: 2px solid #0d0704;
+  pointer-events: none;
+}
+
+.hud-ed-box.selected .hud-ed-box-label {
+  background: #4ade80;
+  color: #07210f;
+}
+
+.hud-ed-box[data-hud-key="dock"] .hud-ed-box-label,
+.hud-ed-box[data-hud-key="minimap"] .hud-ed-box-label {
+  top: 2px;
+  left: 2px;
+}
+
+body.hud-editor-open #level-banner {
+  opacity: 0 !important;
+  visibility: hidden !important;
+}
+
+.hud-editor-panel {
+  position: fixed;
+  top: 76px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 45;
+  width: min(460px, calc(100vw - 24px));
+  padding: 9px 12px;
+  background: rgba(27, 17, 12, 0.96);
+  border: 3px solid var(--border-gold);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  pointer-events: auto;
+}
+
+body.touch-active .hud-editor-panel {
+  top: 66px;
+  width: min(410px, calc(100vw - 20px));
+  padding: 7px 10px;
+  gap: 6px;
+}
+
+.hud-ed-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.hud-ed-badge {
+  padding: 2px 7px;
+  font-size: 10px;
+  font-weight: 700;
+  color: #082411;
+  background: #4ade80;
+  border: 2px solid #0a0502;
+}
+
+.hud-ed-name {
+  font-size: 14px;
+  color: #fef08a;
+}
+
+.hud-ed-tip {
+  margin-left: auto;
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.hud-ed-sliders {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 12px;
+}
+
+.hud-ed-slider-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--text-soft);
+}
+
+.hud-ed-slider-row input[type='range'] {
+  flex: 1;
+  min-width: 60px;
+  accent-color: #facc15;
+  cursor: pointer;
+}
+
+.hud-ed-val {
+  min-width: 38px;
+  text-align: right;
+  font-size: 11.5px;
+  color: #fef08a;
+}
+
+.hud-ed-actions {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.hud-ed-actions .secondary-btn,
+.hud-ed-actions .primary-btn {
+  flex: 1 1 auto;
+  padding: 7px 10px;
+  font-size: 11.5px;
 }
 
 /* Экраны конца игры */
@@ -2205,10 +2745,16 @@ body.touch-active .boss-status {
   .coop-columns {
     grid-template-columns: 1fr;
   }
+  .skins-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 
 @media (max-width: 680px) {
   .title-mode-row {
+    grid-template-columns: 1fr;
+  }
+  .hud-ed-sliders {
     grid-template-columns: 1fr;
   }
 }
@@ -2299,15 +2845,48 @@ body.touch-active .boss-status {
     width: 74px;
     height: 74px;
   }
+  .skins-card {
+    padding: 8px 10px;
+    max-height: 94vh;
+  }
+  .skins-header {
+    margin-bottom: 6px;
+  }
+  .skins-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 6px;
+    margin-bottom: 8px;
+  }
+  .skin-card {
+    padding: 6px;
+    gap: 3px;
+  }
+  .skin-preview-wrap {
+    width: 40px;
+    height: 40px;
+  }
+  .skin-preview-canvas {
+    width: 34px;
+    height: 34px;
+  }
   body.touch-active .hud-top-stack {
-    top: 76px;
-    left: 260px;
+    top: 74px;
+    left: 256px;
     transform: none;
     width: min(300px, calc(100vw - 455px));
     min-width: 180px;
   }
+  body.touch-active .boss-hud {
+    top: auto;
+    bottom: max(8px, env(safe-area-inset-bottom));
+    left: 50%;
+    width: min(310px, calc(100vw - 415px));
+    min-width: 196px;
+    padding: 4px 8px 4px;
+    transform: translate(calc(-50% + var(--hud-dx, 0px)), var(--hud-dy, 0px)) scale(var(--hud-scale, 1));
+  }
   body.touch-active .hud-level-corner {
-    top: 76px;
+    top: 74px;
     max-width: 238px;
   }
 }
@@ -2348,21 +2927,22 @@ body.touch-active .boss-status {
           </button>
         </div>
 
-        <!-- Верхний центр: универсальный босс-бар (Крысиный Король / Крот) + баннер -->
-        <div class="hud-top-stack">
-          <div id="boss-hud" class="boss-hud hidden">
-            <div class="boss-header">
-              <img class="px-icon boss-crown-img" data-icon="crown" alt="" />
-              <span id="boss-name" class="boss-name">КРЫСИНЫЙ КОРОЛЬ</span>
-              <span id="boss-hp-text" class="boss-hp-text">580 / 580</span>
-            </div>
-            <div class="boss-track">
-              <div id="boss-hp-fill" class="boss-fill" style="width: 100%"></div>
-              <div class="boss-segments" aria-hidden="true"></div>
-            </div>
-            <div id="boss-status" class="boss-status hidden"></div>
+        <!-- Универсальный босс-бар (десктоп — сверху по центру; мобильный/тач — компактно снизу по центру!) -->
+        <div id="boss-hud" class="boss-hud hidden">
+          <div class="boss-header">
+            <img class="px-icon boss-crown-img" data-icon="crown" alt="" />
+            <span id="boss-name" class="boss-name">КРЫСИНЫЙ КОРОЛЬ</span>
+            <span id="boss-hp-text" class="boss-hp-text">580 / 580</span>
           </div>
+          <div class="boss-track">
+            <div id="boss-hp-fill" class="boss-fill" style="width: 100%"></div>
+            <div class="boss-segments" aria-hidden="true"></div>
+          </div>
+          <div id="boss-status" class="boss-status hidden"></div>
+        </div>
 
+        <!-- Верхний центр: баннер уведомлений уровня (отдельно от босс-бара) -->
+        <div class="hud-top-stack">
           <div id="level-banner" class="level-banner hidden">
             <div id="banner-title" class="banner-title"></div>
             <div id="banner-sub" class="banner-sub"></div>
@@ -2524,6 +3104,9 @@ body.touch-active .boss-status {
             </button>
             <button id="btn-pause-restart" class="primary-btn" type="button">
               ПЕРЕЗАПУСТИТЬ
+            </button>
+            <button id="btn-pause-hud-editor" class="secondary-btn hud-editor-entry-btn" type="button">
+              НАСТРОЙКА HUD
             </button>
             <button id="btn-pause-menu" class="secondary-btn" type="button">
               В ГЛАВНОЕ МЕНЮ
@@ -2874,12 +3457,84 @@ body.touch-active .boss-status {
           </div>
 
           <div class="title-footer-row">
+            <button id="btn-open-skins" class="touch-toggle-btn skins-entry-btn" type="button">
+              СКИНЫ 1/8
+            </button>
+            <button id="btn-open-hud-editor" class="touch-toggle-btn hud-editor-entry-btn" type="button">
+              НАСТРОЙКА HUD
+            </button>
             <button id="btn-toggle-touch" class="touch-toggle-btn" type="button">
               Сенсор: авто
             </button>
           </div>
         </div>
       </section>
+
+      <!-- Экран Скинов и Достижений -->
+      <section id="screen-skins" class="overlay-screen hidden">
+        <div class="modal-card skins-card">
+          <div class="skins-header">
+            <div>
+              <p class="eyebrow">Гардероб и достижения норок</p>
+              <h2 class="end-title skins-title">СКИНЫ ХОМЯЧКА</h2>
+            </div>
+            <div id="skins-count-label" class="skins-count-badge">Открыто: 1 / 8</div>
+          </div>
+          <div id="skins-grid" class="skins-grid"></div>
+          <div class="skins-footer">
+            <button id="btn-skins-back" class="secondary-btn" type="button">
+              НАЗАД
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Тост нового достижения / открытого скина -->
+      <div id="ach-toast" class="ach-toast hidden" role="status" aria-live="polite">
+        <canvas id="ach-toast-icon" class="ach-toast-icon" width="44" height="44"></canvas>
+        <div class="ach-toast-body">
+          <div id="ach-toast-title" class="ach-toast-title">НОВОЕ ДОСТИЖЕНИЕ!</div>
+          <div id="ach-toast-desc" class="ach-toast-desc">Скин открыт!</div>
+        </div>
+      </div>
+
+      <!-- Интерактивный редактор раскладки HUD -->
+      <div id="hud-editor" class="hud-editor hidden" aria-label="Редактор HUD">
+        <div id="hud-editor-boxes" class="hud-editor-boxes"></div>
+
+        <div id="hud-editor-panel" class="px-panel hud-editor-panel">
+          <div class="hud-ed-head">
+            <span class="hud-ed-badge">РЕДАКТОР HUD</span>
+            <strong id="hud-ed-selected-name" class="hud-ed-name">Джойстик</strong>
+            <span class="hud-ed-tip">Тяни рамку на экране</span>
+          </div>
+
+          <div class="hud-ed-sliders">
+            <label class="hud-ed-slider-row" for="hud-ed-scale">
+              <span>Размер</span>
+              <input id="hud-ed-scale" type="range" min="60" max="150" step="5" value="100" />
+              <span id="hud-ed-scale-val" class="hud-ed-val">100%</span>
+            </label>
+            <label class="hud-ed-slider-row" for="hud-ed-opacity">
+              <span>Прозрачн.</span>
+              <input id="hud-ed-opacity" type="range" min="25" max="100" step="5" value="100" />
+              <span id="hud-ed-opacity-val" class="hud-ed-val">100%</span>
+            </label>
+          </div>
+
+          <div class="hud-ed-actions">
+            <button id="btn-hud-ed-reset-one" class="secondary-btn small-btn" type="button">
+              Сбросить элемент
+            </button>
+            <button id="btn-hud-ed-reset-all" class="secondary-btn small-btn" type="button">
+              Сбросить всё
+            </button>
+            <button id="btn-hud-ed-save" class="primary-btn victory-btn small-btn" type="button">
+              Сохранить и выйти
+            </button>
+          </div>
+        </div>
+      </div>
 
       <!-- Экран поражения -->
       <section id="screen-gameover" class="overlay-screen hidden">
@@ -3235,6 +3890,586 @@ body.touch-active .boss-status {
   HRUM.LEVELS = LEVELS;
   HRUM.ENDLESS_CONFIG = ENDLESS_CONFIG;
   HRUM.GRAIN_META = GRAIN_META;
+})();
+
+</script>
+<script>/* js\skins.js */
+(() => {
+  'use strict';
+
+  const HRUM = (window.HRUM = window.HRUM || {});
+
+  const PROFILE_KEY = 'hrum_profile_v1';
+  const HUD_LAYOUT_KEY = 'hrum_hud_layout_v1';
+
+  const SKIN_LIST = [
+    {
+      id: 'classic',
+      name: 'Рыжик',
+      desc: 'Классический рыжий хомячок — верный искатель зёрен.',
+      achTitle: 'Доступен сразу',
+      achDesc: 'Стартовый скин каждого героя норок.',
+      metric: null,
+      target: 0,
+      accessory: null,
+      defaultUnlocked: true,
+      palette: {
+        outline: '#221107',
+        furDark: '#9c4a16',
+        fur: '#dd812f',
+        furLight: '#f5b35c',
+        belly: '#fff3dc',
+        bellyShade: '#ebd2ae',
+        ear: '#f497ab',
+        nose: '#e05c78',
+        blush: '#ff8a9b',
+        cheekSeed: '#f6d26d',
+        eye: '#190d06',
+        eyeShine: '#ffffff',
+        accent: '#f5b35c',
+      },
+    },
+    {
+      id: 'frost',
+      name: 'Снежок',
+      desc: 'Северный пушистик с морозно-голубой шёрсткой.',
+      achTitle: 'Гроза серых хвостов',
+      achDesc: 'Победи 25 крыс в любом режиме.',
+      metric: 'ratKills',
+      target: 25,
+      accessory: null,
+      defaultUnlocked: false,
+      palette: {
+        outline: '#0e2036',
+        furDark: '#2e6f9e',
+        fur: '#58b4e6',
+        furLight: '#a6e1ff',
+        belly: '#f0f9ff',
+        bellyShade: '#c6e2f5',
+        ear: '#9cd8ff',
+        nose: '#4a7ec7',
+        blush: '#80c8ff',
+        cheekSeed: '#c5f6ff',
+        eye: '#0b1829',
+        eyeShine: '#ffffff',
+        accent: '#58b4e6',
+      },
+    },
+    {
+      id: 'miner',
+      name: 'Шахтёр',
+      desc: 'Крепкий землекоп в каске с ярким налобным фонарём.',
+      achTitle: 'Хозяин погреба',
+      achDesc: 'Победи Крота-Землекопа.',
+      metric: 'moleDefeats',
+      target: 1,
+      accessory: 'miner_helmet',
+      defaultUnlocked: false,
+      palette: {
+        outline: '#1f160d',
+        furDark: '#59412e',
+        fur: '#8c6849',
+        furLight: '#c29b70',
+        belly: '#ebe0ce',
+        bellyShade: '#cbb99e',
+        ear: '#d9988d',
+        nose: '#b85c5c',
+        blush: '#e39686',
+        cheekSeed: '#fde047',
+        eye: '#140f0a',
+        eyeShine: '#fef08a',
+        accent: '#facc15',
+      },
+    },
+    {
+      id: 'royal',
+      name: 'Король Норок',
+      desc: 'Величественный владыка в золотой короне с рубинами.',
+      achTitle: 'Свержение Короля',
+      achDesc: 'Одолей великого Крысиного Короля.',
+      metric: 'kingDefeats',
+      target: 1,
+      accessory: 'crown',
+      defaultUnlocked: false,
+      palette: {
+        outline: '#241022',
+        furDark: '#5c1f4a',
+        fur: '#9b3578',
+        furLight: '#d870ae',
+        belly: '#fff4df',
+        bellyShade: '#e8d0ad',
+        ear: '#f6a7c8',
+        nose: '#e04f7f',
+        blush: '#ff8fb8',
+        cheekSeed: '#fde047',
+        eye: '#1a0a16',
+        eyeShine: '#fff6c2',
+        accent: '#facc15',
+      },
+    },
+    {
+      id: 'ninja',
+      name: 'Ниндзя',
+      desc: 'Неуловимая тень туннелей в алой головной повязке.',
+      achTitle: 'Тайный собиратель',
+      achDesc: 'Собери 100 зёрен за всё время.',
+      metric: 'grainsCollected',
+      target: 100,
+      accessory: 'ninja_band',
+      defaultUnlocked: false,
+      palette: {
+        outline: '#090b10',
+        furDark: '#232938',
+        fur: '#3e475e',
+        furLight: '#687594',
+        belly: '#cfd6e6',
+        bellyShade: '#9aa4bd',
+        ear: '#8a6c7a',
+        nose: '#d9485f',
+        blush: '#ff5d73',
+        cheekSeed: '#f5d061',
+        eye: '#05070b',
+        eyeShine: '#f8fafc',
+        accent: '#ef4444',
+      },
+    },
+    {
+      id: 'golden',
+      name: 'Золотой Хомяк',
+      desc: 'Легендарный сияющий чемпион бесконечных волн.',
+      achTitle: 'Несгибаемый',
+      achDesc: 'Дойди до 10-й волны в бесконечном режиме.',
+      metric: 'bestEndlessWave',
+      target: 10,
+      accessory: null,
+      defaultUnlocked: false,
+      palette: {
+        outline: '#2b1b04',
+        furDark: '#b37409',
+        fur: '#eab308',
+        furLight: '#fef08a',
+        belly: '#fffbeb',
+        bellyShade: '#fde68a',
+        ear: '#fcd34d',
+        nose: '#d97706',
+        blush: '#fb923c',
+        cheekSeed: '#ffffff',
+        eye: '#261403',
+        eyeShine: '#ffffff',
+        accent: '#facc15',
+      },
+    },
+    {
+      id: 'toxic',
+      name: 'Споровый Мутант',
+      desc: 'Покрыт неоновыми грибными спорами глубоких подземелий.',
+      achTitle: 'Охотник на элиту',
+      achDesc: 'Победи 10 особых крыс (подрывник, шаман, бронекрыса).',
+      metric: 'specialRatKills',
+      target: 10,
+      accessory: null,
+      defaultUnlocked: false,
+      palette: {
+        outline: '#0b2116',
+        furDark: '#1b6b43',
+        fur: '#2ec46b',
+        furLight: '#8ef5a8',
+        belly: '#e6ffe9',
+        bellyShade: '#a7e8b7',
+        ear: '#8b5cf6',
+        nose: '#a855f7',
+        blush: '#c084fc',
+        cheekSeed: '#bef264',
+        eye: '#071c12',
+        eyeShine: '#d9f99d',
+        accent: '#4ade80',
+      },
+    },
+    {
+      id: 'cyber',
+      name: 'Кибер-Хомяк',
+      desc: 'Тактический грызун будущего со светящимся визором.',
+      achTitle: 'Свинцовые щёчки',
+      achDesc: 'Выпусти 150 зёрен из пулемёта.',
+      metric: 'seedsShot',
+      target: 150,
+      accessory: 'cyber_visor',
+      defaultUnlocked: false,
+      palette: {
+        outline: '#091522',
+        furDark: '#2a4359',
+        fur: '#527896',
+        furLight: '#9bc4e0',
+        belly: '#e6f6ff',
+        bellyShade: '#b4d3e6',
+        ear: '#38bdf8',
+        nose: '#ec4899',
+        blush: '#22d3ee',
+        cheekSeed: '#67e8f9',
+        eye: '#04121f',
+        eyeShine: '#67e8f9',
+        accent: '#22d3ee',
+      },
+    },
+  ];
+
+  const SKIN_MAP = Object.create(null);
+  for (const s of SKIN_LIST) {
+    SKIN_MAP[s.id] = s;
+  }
+
+  function defaultProfile() {
+    return {
+      equippedSkinId: 'classic',
+      unlocked: ['classic'],
+      stats: {
+        ratKills: 0,
+        specialRatKills: 0,
+        grainsCollected: 0,
+        seedsShot: 0,
+        moleDefeats: 0,
+        kingDefeats: 0,
+        bestEndlessWave: 0,
+      },
+    };
+  }
+
+  let profile = loadProfile();
+
+  function loadProfile() {
+    const base = defaultProfile();
+    try {
+      const raw = localStorage.getItem(PROFILE_KEY);
+      if (!raw) return base;
+      const parsed = JSON.parse(raw);
+      if (!parsed || typeof parsed !== 'object') return base;
+
+      const unlockedSet = new Set(['classic']);
+      if (Array.isArray(parsed.unlocked)) {
+        for (const id of parsed.unlocked) {
+          if (SKIN_MAP[id]) unlockedSet.add(id);
+        }
+      }
+
+      const stats = Object.assign({}, base.stats);
+      if (parsed.stats && typeof parsed.stats === 'object') {
+        for (const k of Object.keys(base.stats)) {
+          const val = Number(parsed.stats[k]);
+          if (Number.isFinite(val) && val >= 0) {
+            stats[k] = Math.floor(val);
+          }
+        }
+      }
+
+      // Также подхватываем старый рекорд бесконечного режима, если он выше
+      try {
+        const legacyBest = Number(localStorage.getItem('hrum_endless_best') || 0);
+        if (Number.isFinite(legacyBest) && legacyBest > stats.bestEndlessWave) {
+          stats.bestEndlessWave = Math.floor(legacyBest);
+        }
+      } catch {}
+
+      const out = {
+        equippedSkinId:
+          parsed.equippedSkinId && unlockedSet.has(parsed.equippedSkinId)
+            ? parsed.equippedSkinId
+            : 'classic',
+        unlocked: Array.from(unlockedSet),
+        stats,
+      };
+      // Автоматически до-открываем скины, если метрика уже достигнута
+      for (const skin of SKIN_LIST) {
+        if (skin.metric && out.stats[skin.metric] >= skin.target && !unlockedSet.has(skin.id)) {
+          unlockedSet.add(skin.id);
+          out.unlocked.push(skin.id);
+        }
+      }
+      return out;
+    } catch {
+      return base;
+    }
+  }
+
+  function saveProfile() {
+    try {
+      localStorage.setItem(PROFILE_KEY, JSON.stringify(profile));
+    } catch {}
+  }
+
+  function getAll() {
+    return SKIN_LIST;
+  }
+
+  function getById(id) {
+    return SKIN_MAP[id] || SKIN_MAP.classic;
+  }
+
+  function getProfile() {
+    return {
+      equippedSkinId: profile.equippedSkinId,
+      unlocked: profile.unlocked.slice(),
+      stats: Object.assign({}, profile.stats),
+    };
+  }
+
+  function isUnlocked(id) {
+    if (id === 'classic') return true;
+    return profile.unlocked.includes(id);
+  }
+
+  function getEquippedSkinId() {
+    return isUnlocked(profile.equippedSkinId) ? profile.equippedSkinId : 'classic';
+  }
+
+  function equipSkin(id) {
+    if (!SKIN_MAP[id] || !isUnlocked(id)) return false;
+    profile.equippedSkinId = id;
+    saveProfile();
+    return true;
+  }
+
+  function getProgress(id) {
+    const skin = SKIN_MAP[id];
+    if (!skin || !skin.metric || skin.target <= 0) {
+      return { current: 1, target: 1, ratio: 1, done: true };
+    }
+    const cur = Math.max(0, Number(profile.stats[skin.metric] || 0));
+    const done = isUnlocked(id) || cur >= skin.target;
+    return {
+      current: Math.min(cur, skin.target),
+      target: skin.target,
+      ratio: Math.min(1, cur / skin.target),
+      done,
+    };
+  }
+
+  /**
+   * Фиксирует игровое событие и возвращает массив впервые открытых SkinDef.
+   * Поддерживаемые события:
+   * - 'rat_kill'
+   * - 'special_rat_kill'
+   * - 'grain_collect'
+   * - 'seed_shot'
+   * - 'mole_defeat'
+   * - 'king_defeat'
+   * - 'endless_wave' (amount = номер достигнутой волны)
+   */
+  function recordEvent(type, amount = 1) {
+    const n = Number.isFinite(amount) ? Math.max(0, Math.floor(amount)) : 1;
+    let changed = false;
+
+    switch (type) {
+      case 'rat_kill':
+        if (n > 0) {
+          profile.stats.ratKills += n;
+          changed = true;
+        }
+        break;
+      case 'special_rat_kill':
+        if (n > 0) {
+          profile.stats.specialRatKills += n;
+          changed = true;
+        }
+        break;
+      case 'grain_collect':
+        if (n > 0) {
+          profile.stats.grainsCollected += n;
+          changed = true;
+        }
+        break;
+      case 'seed_shot':
+        if (n > 0) {
+          profile.stats.seedsShot += n;
+          changed = true;
+        }
+        break;
+      case 'mole_defeat':
+        if (n > 0) {
+          profile.stats.moleDefeats += n;
+          changed = true;
+        }
+        break;
+      case 'king_defeat':
+        if (n > 0) {
+          profile.stats.kingDefeats += n;
+          changed = true;
+        }
+        break;
+      case 'endless_wave':
+        if (n > profile.stats.bestEndlessWave) {
+          profile.stats.bestEndlessWave = n;
+          changed = true;
+        }
+        break;
+      default:
+        return [];
+    }
+
+    const newlyUnlocked = [];
+    for (const skin of SKIN_LIST) {
+      if (
+        skin.metric &&
+        profile.stats[skin.metric] >= skin.target &&
+        !profile.unlocked.includes(skin.id)
+      ) {
+        profile.unlocked.push(skin.id);
+        newlyUnlocked.push(skin);
+        changed = true;
+      }
+    }
+
+    if (changed) saveProfile();
+    return newlyUnlocked;
+  }
+
+  function unlockAllForDebug() {
+    for (const skin of SKIN_LIST) {
+      if (!profile.unlocked.includes(skin.id)) {
+        profile.unlocked.push(skin.id);
+      }
+      if (skin.metric && profile.stats[skin.metric] < skin.target) {
+        profile.stats[skin.metric] = skin.target;
+      }
+    }
+    saveProfile();
+    return getAll().map((s) => s.id);
+  }
+
+  function resetProfileForDebug() {
+    profile = defaultProfile();
+    saveProfile();
+    return getProfile();
+  }
+
+  HRUM.SKINS = {
+    LIST: SKIN_LIST,
+    getAll,
+    getById,
+    getProfile,
+    isUnlocked,
+    getEquippedSkinId,
+    equipSkin,
+    getProgress,
+    recordEvent,
+    unlockAllForDebug,
+    resetProfileForDebug,
+  };
+
+  // ================= Настраиваемая раскладка HUD =================
+  const HUD_KEYS = ['joy', 'btnClaw', 'btnGun', 'btnDash', 'dock', 'minimap', 'zoom', 'boss'];
+
+  const HUD_META = {
+    joy: { label: 'Джойстик' },
+    btnClaw: { label: 'Коготки' },
+    btnGun: { label: 'Пулемёт' },
+    btnDash: { label: 'Рывок' },
+    dock: { label: 'Статус-бар' },
+    minimap: { label: 'Миникарта' },
+    zoom: { label: 'Зум' },
+    boss: { label: 'HP Босса' },
+  };
+
+  function defaultEntry() {
+    return { dx: 0, dy: 0, scale: 1.0, opacity: 1.0 };
+  }
+
+  function defaultLayout() {
+    const map = {};
+    for (const key of HUD_KEYS) {
+      map[key] = defaultEntry();
+    }
+    return map;
+  }
+
+  function clampNum(v, min, max, fallback) {
+    const n = Number(v);
+    if (!Number.isFinite(n)) return fallback;
+    return Math.max(min, Math.min(max, n));
+  }
+
+  function sanitizeEntry(raw) {
+    if (!raw || typeof raw !== 'object') return defaultEntry();
+    return {
+      dx: Math.round(clampNum(raw.dx, -900, 900, 0)),
+      dy: Math.round(clampNum(raw.dy, -600, 600, 0)),
+      scale: Math.round(clampNum(raw.scale, 0.6, 1.5, 1.0) * 100) / 100,
+      opacity: Math.round(clampNum(raw.opacity, 0.25, 1.0, 1.0) * 100) / 100,
+    };
+  }
+
+  function loadLayout() {
+    const out = defaultLayout();
+    try {
+      const raw = localStorage.getItem(HUD_LAYOUT_KEY);
+      if (!raw) return out;
+      const parsed = JSON.parse(raw);
+      if (!parsed || typeof parsed !== 'object') return out;
+      for (const key of HUD_KEYS) {
+        if (parsed[key]) {
+          out[key] = sanitizeEntry(parsed[key]);
+        }
+      }
+    } catch {}
+    return out;
+  }
+
+  let layout = loadLayout();
+
+  function save() {
+    try {
+      localStorage.setItem(HUD_LAYOUT_KEY, JSON.stringify(layout));
+    } catch {}
+  }
+
+  function getAllLayout() {
+    const copy = {};
+    for (const key of HUD_KEYS) {
+      copy[key] = Object.assign({}, layout[key] || defaultEntry());
+    }
+    return copy;
+  }
+
+  function get(key) {
+    if (!HUD_META[key]) return defaultEntry();
+    return Object.assign({}, layout[key] || defaultEntry());
+  }
+
+  function set(key, partial, persist = true) {
+    if (!HUD_META[key] || !partial || typeof partial !== 'object') return get(key);
+    const cur = layout[key] || defaultEntry();
+    layout[key] = sanitizeEntry({
+      dx: partial.dx !== undefined ? partial.dx : cur.dx,
+      dy: partial.dy !== undefined ? partial.dy : cur.dy,
+      scale: partial.scale !== undefined ? partial.scale : cur.scale,
+      opacity: partial.opacity !== undefined ? partial.opacity : cur.opacity,
+    });
+    if (persist) save();
+    return get(key);
+  }
+
+  function resetOne(key, persist = true) {
+    if (!HUD_META[key]) return defaultEntry();
+    layout[key] = defaultEntry();
+    if (persist) save();
+    return get(key);
+  }
+
+  function resetAll(persist = true) {
+    layout = defaultLayout();
+    if (persist) save();
+    return getAllLayout();
+  }
+
+  HRUM.HUD_LAYOUT = {
+    KEYS: HUD_KEYS,
+    META: HUD_META,
+    getAll: getAllLayout,
+    get,
+    set,
+    resetOne,
+    resetAll,
+    save,
+  };
 })();
 
 </script>
@@ -8677,69 +9912,300 @@ body.touch-active .boss-status {
     ],
   };
 
+  /* ==================== ГЕНЕРАТОР СКИНОВ ХОМЯЧКА С АКСЕССУАРАМИ ==================== */
+
+  function shadeHex(hex, amount) {
+    if (typeof hex !== 'string' || !/^#[0-9a-fA-F]{6}$/.test(hex)) return hex || '#888888';
+    const r = parseInt(hex.slice(1, 3), 16);
+    const g = parseInt(hex.slice(3, 5), 16);
+    const b = parseInt(hex.slice(5, 7), 16);
+    const mix = (c) =>
+      Math.max(
+        0,
+        Math.min(255, Math.round(amount >= 0 ? c + (255 - c) * amount : c * (1 + amount)))
+      );
+    const toHex = (n) => n.toString(16).padStart(2, '0');
+    return `#${toHex(mix(r))}${toHex(mix(g))}${toHex(mix(b))}`;
+  }
+
+  function skinPaletteToGridPal(skinPal) {
+    if (!skinPal || typeof skinPal !== 'object') return HAMSTER_PAL;
+    // Если уже передана внутренняя буквенная палитра (k/o/l/c)
+    if (skinPal.k && skinPal.o && skinPal.c) return skinPal;
+    const outline = skinPal.outline || '#221107';
+    const furDark = skinPal.furDark || '#9c4a16';
+    const fur = skinPal.fur || '#dd812f';
+    const furLight = skinPal.furLight || '#f5b35c';
+    const belly = skinPal.belly || '#fff3dc';
+    const bellyShade = skinPal.bellyShade || '#ebd2ae';
+    const ear = skinPal.ear || '#f497ab';
+    const nose = skinPal.nose || '#e05c78';
+    const blush = skinPal.blush || '#ff8a9b';
+    const eye = skinPal.eye || '#190d06';
+    const eyeShine = skinPal.eyeShine || '#ffffff';
+    const accent = skinPal.accent || '#38bdf8';
+
+    return {
+      k: outline,
+      v: shadeHex(furDark, -0.26),
+      d: furDark,
+      o: fur,
+      l: furLight,
+      h: shadeHex(furLight, 0.28),
+      c: belly,
+      s: bellyShade,
+      z: shadeHex(bellyShade, -0.18),
+      p: ear,
+      q: shadeHex(ear, -0.24),
+      n: nose,
+      r: blush,
+      e: eye,
+      w: eyeShine,
+      x: shadeHex(furDark, -0.32),
+      g: '#facc15',
+      y: '#fef08a',
+      b: '#b45309',
+      u: '#ef4444',
+      j: '#22c55e',
+      a: accent,
+      m: shadeHex(furDark, -0.58),
+      t: shadeHex(furDark, -0.38),
+    };
+  }
+
+  function pxRect(ctx, scale, x, y, w, h, color) {
+    ctx.fillStyle = color;
+    ctx.fillRect(Math.round(x * scale), Math.round(y * scale), Math.round(w * scale), Math.round(h * scale));
+  }
+
+  function drawAccessoryOnSprite(canvas, accessory, view, scale = 2) {
+    if (!accessory || !canvas) return canvas;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return canvas;
+    ctx.imageSmoothingEnabled = false;
+
+    if (accessory === 'miner_helmet') {
+      if (view === 'down' || view === 'up') {
+        // Жёлтая каска шахтёра поверх макушки
+        pxRect(ctx, scale, 5, 1, 12, 1, '#1f160d');
+        pxRect(ctx, scale, 4, 2, 14, 1, '#1f160d');
+        pxRect(ctx, scale, 5, 2, 12, 3, '#eab308');
+        pxRect(ctx, scale, 6, 2, 10, 1, '#fef08a');
+        pxRect(ctx, scale, 10, 1, 2, 4, '#facc15');
+        // Козырёк
+        pxRect(ctx, scale, 3, 5, 16, 2, '#1f160d');
+        pxRect(ctx, scale, 4, 5, 14, 1, '#ca8a04');
+        if (view === 'down') {
+          // Яркий налобный фонарь спереди
+          pxRect(ctx, scale, 9, 2, 4, 4, '#1f160d');
+          pxRect(ctx, scale, 10, 3, 2, 2, '#ffffff');
+          pxRect(ctx, scale, 9, 3, 1, 2, '#fef08a');
+          pxRect(ctx, scale, 12, 3, 1, 2, '#fef08a');
+        }
+      } else {
+        // Боковой вид (смотрит вправо)
+        pxRect(ctx, scale, 6, 1, 10, 1, '#1f160d');
+        pxRect(ctx, scale, 5, 2, 12, 3, '#eab308');
+        pxRect(ctx, scale, 7, 2, 8, 1, '#fef08a');
+        pxRect(ctx, scale, 4, 5, 15, 2, '#1f160d');
+        pxRect(ctx, scale, 5, 5, 13, 1, '#ca8a04');
+        // Фонарь спереди справа
+        pxRect(ctx, scale, 15, 2, 3, 3, '#1f160d');
+        pxRect(ctx, scale, 16, 3, 2, 2, '#ffffff');
+        pxRect(ctx, scale, 18, 3, 1, 2, '#fef08a');
+      }
+    } else if (accessory === 'crown') {
+      if (view === 'down' || view === 'up') {
+        // Золотая корона с рубином между ушками
+        pxRect(ctx, scale, 6, 1, 2, 2, '#1f1204');
+        pxRect(ctx, scale, 10, 0, 2, 2, '#1f1204');
+        pxRect(ctx, scale, 14, 1, 2, 2, '#1f1204');
+        pxRect(ctx, scale, 6, 2, 10, 3, '#1f1204');
+        pxRect(ctx, scale, 7, 2, 1, 2, '#fef08a');
+        pxRect(ctx, scale, 10, 1, 2, 3, '#fef08a');
+        pxRect(ctx, scale, 14, 2, 1, 2, '#fef08a');
+        pxRect(ctx, scale, 7, 3, 8, 2, '#facc15');
+        pxRect(ctx, scale, 7, 4, 8, 1, '#b45309');
+        if (view === 'down') {
+          pxRect(ctx, scale, 10, 3, 2, 1, '#ef4444');
+          pxRect(ctx, scale, 8, 3, 1, 1, '#22c55e');
+          pxRect(ctx, scale, 13, 3, 1, 1, '#22c55e');
+        }
+      } else {
+        // Боковой вид короны
+        pxRect(ctx, scale, 7, 1, 8, 4, '#1f1204');
+        pxRect(ctx, scale, 8, 1, 1, 2, '#fef08a');
+        pxRect(ctx, scale, 11, 0, 2, 3, '#fef08a');
+        pxRect(ctx, scale, 14, 1, 1, 2, '#fef08a');
+        pxRect(ctx, scale, 8, 3, 7, 2, '#facc15');
+        pxRect(ctx, scale, 8, 4, 7, 1, '#b45309');
+        pxRect(ctx, scale, 12, 3, 2, 1, '#ef4444');
+      }
+    } else if (accessory === 'ninja_band') {
+      if (view === 'down') {
+        // Алая повязка ниндзя на лбу + стальная пластинка
+        pxRect(ctx, scale, 3, 5, 16, 3, '#14080a');
+        pxRect(ctx, scale, 3, 6, 16, 2, '#dc2626');
+        pxRect(ctx, scale, 4, 6, 14, 1, '#ef4444');
+        pxRect(ctx, scale, 8, 6, 6, 2, '#94a3b8');
+        pxRect(ctx, scale, 9, 6, 4, 1, '#e2e8f0');
+      } else if (view === 'up') {
+        // Узел и развевающиеся алые ленты сзади
+        pxRect(ctx, scale, 3, 5, 16, 3, '#14080a');
+        pxRect(ctx, scale, 3, 6, 16, 2, '#dc2626');
+        pxRect(ctx, scale, 9, 6, 4, 2, '#ef4444');
+        pxRect(ctx, scale, 7, 8, 2, 4, '#dc2626');
+        pxRect(ctx, scale, 13, 8, 2, 3, '#b91c1c');
+        pxRect(ctx, scale, 6, 11, 2, 2, '#ef4444');
+      } else {
+        // Боковой вид: повязка + длинный хвостик назад (влево)
+        pxRect(ctx, scale, 4, 5, 14, 3, '#14080a');
+        pxRect(ctx, scale, 5, 6, 13, 2, '#dc2626');
+        pxRect(ctx, scale, 6, 6, 11, 1, '#ef4444');
+        pxRect(ctx, scale, 15, 6, 3, 2, '#cbd5e1');
+        // Хвостики повязки сзади слева
+        pxRect(ctx, scale, 2, 6, 3, 2, '#b91c1c');
+        pxRect(ctx, scale, 0, 7, 3, 2, '#ef4444');
+        pxRect(ctx, scale, 1, 9, 2, 2, '#dc2626');
+      }
+    } else if (accessory === 'cyber_visor') {
+      if (view === 'down') {
+        // Неоново-голубой тактический визор на глазах
+        pxRect(ctx, scale, 3, 7, 16, 4, '#082f49');
+        pxRect(ctx, scale, 4, 8, 14, 2, '#06b6d4');
+        pxRect(ctx, scale, 5, 8, 12, 1, '#22d3ee');
+        pxRect(ctx, scale, 6, 8, 3, 1, '#cffafe');
+        pxRect(ctx, scale, 14, 8, 2, 1, '#ffffff');
+      } else if (view === 'up') {
+        // Кибер-ремешок сзади с голубым диодом
+        pxRect(ctx, scale, 3, 7, 16, 2, '#0f172a');
+        pxRect(ctx, scale, 4, 7, 14, 1, '#334155');
+        pxRect(ctx, scale, 10, 7, 2, 2, '#22d3ee');
+      } else {
+        // Боковой вид визора (справа на глазу)
+        pxRect(ctx, scale, 5, 7, 14, 3, '#082f49');
+        pxRect(ctx, scale, 12, 7, 7, 4, '#082f49');
+        pxRect(ctx, scale, 6, 8, 6, 1, '#334155');
+        pxRect(ctx, scale, 13, 8, 6, 2, '#22d3ee');
+        pxRect(ctx, scale, 14, 8, 3, 1, '#ffffff');
+      }
+    }
+    return canvas;
+  }
+
+  function drawAccessoryOnPortrait(canvas, accessory, mode, scale = 3) {
+    if (!accessory || !canvas) return canvas;
+    if (accessory === 'crown' && mode === 'crown') return canvas;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return canvas;
+    ctx.imageSmoothingEnabled = false;
+
+    if (accessory === 'miner_helmet') {
+      pxRect(ctx, scale, 5, 2, 14, 1, '#1f160d');
+      pxRect(ctx, scale, 4, 3, 16, 4, '#eab308');
+      pxRect(ctx, scale, 6, 3, 12, 1, '#fef08a');
+      pxRect(ctx, scale, 3, 6, 18, 2, '#1f160d');
+      pxRect(ctx, scale, 4, 6, 16, 1, '#ca8a04');
+      // Яркий фонарь
+      pxRect(ctx, scale, 9, 3, 6, 4, '#1f160d');
+      pxRect(ctx, scale, 10, 4, 4, 2, '#ffffff');
+      pxRect(ctx, scale, 10, 3, 4, 1, '#fef08a');
+    } else if (accessory === 'crown') {
+      pxRect(ctx, scale, 6, 1, 12, 5, '#1f1204');
+      pxRect(ctx, scale, 7, 2, 2, 2, '#fef08a');
+      pxRect(ctx, scale, 11, 1, 2, 3, '#fef08a');
+      pxRect(ctx, scale, 15, 2, 2, 2, '#fef08a');
+      pxRect(ctx, scale, 7, 3, 10, 2, '#facc15');
+      pxRect(ctx, scale, 7, 5, 10, 1, '#b45309');
+      pxRect(ctx, scale, 11, 3, 2, 2, '#ef4444');
+      pxRect(ctx, scale, 8, 4, 1, 1, '#22c55e');
+      pxRect(ctx, scale, 15, 4, 1, 1, '#22c55e');
+    } else if (accessory === 'ninja_band') {
+      pxRect(ctx, scale, 3, 6, 18, 3, '#14080a');
+      pxRect(ctx, scale, 4, 7, 16, 2, '#dc2626');
+      pxRect(ctx, scale, 5, 7, 14, 1, '#ef4444');
+      pxRect(ctx, scale, 9, 7, 6, 2, '#94a3b8');
+      pxRect(ctx, scale, 10, 7, 4, 1, '#e2e8f0');
+      // Узел-хвостик справа
+      pxRect(ctx, scale, 20, 7, 2, 3, '#dc2626');
+      pxRect(ctx, scale, 21, 9, 2, 2, '#ef4444');
+    } else if (accessory === 'cyber_visor') {
+      pxRect(ctx, scale, 3, 9, 18, 4, '#082f49');
+      pxRect(ctx, scale, 4, 10, 16, 2, '#06b6d4');
+      pxRect(ctx, scale, 5, 10, 14, 1, '#22d3ee');
+      pxRect(ctx, scale, 6, 10, 4, 1, '#cffafe');
+      pxRect(ctx, scale, 15, 10, 3, 1, '#ffffff');
+    }
+    return canvas;
+  }
+
+  function buildHamsterSprites(palette, accessory = null) {
+    const pal = skinPaletteToGridPal(palette);
+    const mk = (grid, view) => drawAccessoryOnSprite(makePixelCanvas(grid, pal, 2), accessory, view, 2);
+    const mkPort = (grid, mode) =>
+      drawAccessoryOnPortrait(makePixelCanvas(grid, pal, 3), accessory, mode, 3);
+
+    const pNormal = mkPort(PORTRAIT_NORMAL, 'normal');
+    const pHurt = mkPort(PORTRAIT_HURT, 'hurt');
+    const pBuff = mkPort(PORTRAIT_BUFF, 'buff');
+    const pStunned = mkPort(PORTRAIT_STUNNED, 'stunned');
+    const pCrown = mkPort(PORTRAIT_CROWN, 'crown');
+
+    const portraits = {
+      normal: pNormal,
+      hurt: pHurt,
+      buff: pBuff,
+      stunned: pStunned,
+      crown: pCrown,
+      // Совместимые псевдонимы для 5 состояний (normal, happy, hurt, low, puff)
+      happy: pBuff,
+      low: pHurt,
+      puff: pNormal,
+    };
+
+    const down = [mk(HAMSTER_DOWN_0, 'down'), mk(HAMSTER_DOWN_1, 'down')];
+    const downPuffy = [mk(HAMSTER_DOWN_PUFFY_0, 'down'), mk(HAMSTER_DOWN_PUFFY_1, 'down')];
+    const up = [mk(HAMSTER_UP_0, 'up'), mk(HAMSTER_UP_1, 'up')];
+    const side = [mk(HAMSTER_SIDE_0, 'side'), mk(HAMSTER_SIDE_1, 'side')];
+    const sidePuffy = [mk(HAMSTER_SIDE_PUFFY_0, 'side'), mk(HAMSTER_SIDE_PUFFY_1, 'side')];
+
+    return {
+      down,
+      downPuffy,
+      up,
+      side,
+      sidePuffy,
+      crown: makePixelCanvas(MINI_CROWN_GRID, pal, 2),
+      frames: { down, downPuffy, up, side, sidePuffy },
+      portraits,
+      palette: {
+        belly: pal.c,
+        bellyShade: pal.s,
+        blush: pal.r,
+      },
+    };
+  }
+
   /* ==================== СБОРКА АТЛАСА ==================== */
 
+  const builtSkins = Object.create(null);
+  const skinDefs = HRUM.SKINS && typeof HRUM.SKINS.getAll === 'function' ? HRUM.SKINS.getAll() : [];
+  for (const skin of skinDefs) {
+    builtSkins[skin.id] = buildHamsterSprites(skin.palette, skin.accessory || null);
+  }
+  if (!builtSkins.classic) {
+    builtSkins.classic = buildHamsterSprites(HAMSTER_PAL, null);
+  }
+  if (!builtSkins.frost) {
+    builtSkins.frost = buildHamsterSprites(HAMSTER_P2_PAL, null);
+  }
+
   const SPRITES = {
-    hamster: {
-      down: [
-        makePixelCanvas(HAMSTER_DOWN_0, HAMSTER_PAL, 2),
-        makePixelCanvas(HAMSTER_DOWN_1, HAMSTER_PAL, 2),
-      ],
-      downPuffy: [
-        makePixelCanvas(HAMSTER_DOWN_PUFFY_0, HAMSTER_PAL, 2),
-        makePixelCanvas(HAMSTER_DOWN_PUFFY_1, HAMSTER_PAL, 2),
-      ],
-      up: [
-        makePixelCanvas(HAMSTER_UP_0, HAMSTER_PAL, 2),
-        makePixelCanvas(HAMSTER_UP_1, HAMSTER_PAL, 2),
-      ],
-      side: [
-        makePixelCanvas(HAMSTER_SIDE_0, HAMSTER_PAL, 2),
-        makePixelCanvas(HAMSTER_SIDE_1, HAMSTER_PAL, 2),
-      ],
-      sidePuffy: [
-        makePixelCanvas(HAMSTER_SIDE_PUFFY_0, HAMSTER_PAL, 2),
-        makePixelCanvas(HAMSTER_SIDE_PUFFY_1, HAMSTER_PAL, 2),
-      ],
-      crown: makePixelCanvas(MINI_CROWN_GRID, HAMSTER_PAL, 2),
-    },
-    portraits: {
-      normal: makePixelCanvas(PORTRAIT_NORMAL, HAMSTER_PAL, 3),
-      hurt: makePixelCanvas(PORTRAIT_HURT, HAMSTER_PAL, 3),
-      buff: makePixelCanvas(PORTRAIT_BUFF, HAMSTER_PAL, 3),
-      stunned: makePixelCanvas(PORTRAIT_STUNNED, HAMSTER_PAL, 3),
-      crown: makePixelCanvas(PORTRAIT_CROWN, HAMSTER_PAL, 3),
-    },
-    hamsterP2: {
-      down: [
-        makePixelCanvas(HAMSTER_DOWN_0, HAMSTER_P2_PAL, 2),
-        makePixelCanvas(HAMSTER_DOWN_1, HAMSTER_P2_PAL, 2),
-      ],
-      downPuffy: [
-        makePixelCanvas(HAMSTER_DOWN_PUFFY_0, HAMSTER_P2_PAL, 2),
-        makePixelCanvas(HAMSTER_DOWN_PUFFY_1, HAMSTER_P2_PAL, 2),
-      ],
-      up: [
-        makePixelCanvas(HAMSTER_UP_0, HAMSTER_P2_PAL, 2),
-        makePixelCanvas(HAMSTER_UP_1, HAMSTER_P2_PAL, 2),
-      ],
-      side: [
-        makePixelCanvas(HAMSTER_SIDE_0, HAMSTER_P2_PAL, 2),
-        makePixelCanvas(HAMSTER_SIDE_1, HAMSTER_P2_PAL, 2),
-      ],
-      sidePuffy: [
-        makePixelCanvas(HAMSTER_SIDE_PUFFY_0, HAMSTER_P2_PAL, 2),
-        makePixelCanvas(HAMSTER_SIDE_PUFFY_1, HAMSTER_P2_PAL, 2),
-      ],
-      crown: makePixelCanvas(MINI_CROWN_GRID, HAMSTER_P2_PAL, 2),
-    },
-    portraitsP2: {
-      normal: makePixelCanvas(PORTRAIT_NORMAL, HAMSTER_P2_PAL, 3),
-      hurt: makePixelCanvas(PORTRAIT_HURT, HAMSTER_P2_PAL, 3),
-      buff: makePixelCanvas(PORTRAIT_BUFF, HAMSTER_P2_PAL, 3),
-      stunned: makePixelCanvas(PORTRAIT_STUNNED, HAMSTER_P2_PAL, 3),
-      crown: makePixelCanvas(PORTRAIT_CROWN, HAMSTER_P2_PAL, 3),
-    },
+    skins: builtSkins,
+    hamster: builtSkins.classic,
+    portraits: builtSkins.classic.portraits,
+    hamsterP2: builtSkins.frost,
+    portraitsP2: builtSkins.frost.portraits,
     rats: {
       hunter: [
         makePixelCanvas(RAT_HUNTER_0, RAT_PAL, 2),
@@ -8820,6 +10286,7 @@ body.touch-active .boss-status {
   }
 
   HRUM.makePixelCanvas = makePixelCanvas;
+  HRUM.buildHamsterSprites = buildHamsterSprites;
   HRUM.SPRITES = SPRITES;
   HRUM.getPixelIconDataUrl = getPixelIconDataUrl;
 })();
@@ -10196,6 +11663,7 @@ body.touch-active .boss-status {
       const deathY = boss.y;
       state.bossDefeated = true;
       state.ratsDefeated += 1;
+      HRUM.trackAchievement?.(state, 'king_defeat', 1);
       sfx?.playRatDeath?.();
 
       HRUM.spawnParticles?.(state, deathX, deathY, 40, '#9ea3ad', {
@@ -10349,6 +11817,7 @@ body.touch-active .boss-status {
       state.mole = null;
       state.score += 450;
       state.ratsDefeated += 1;
+      HRUM.trackAchievement?.(state, 'mole_defeat', 1);
       if (state.mode === 'endless' && state.endless) {
         state.endless.killedInWave = (state.endless.killedInWave || 0) + 1;
       }
@@ -11901,9 +13370,64 @@ body.touch-active .boss-status {
     return true;
   }
 
-  function createHamster(x, y, playerId = 'p1') {
+  function isValidSkinId(id) {
+    return (
+      typeof id === 'string' &&
+      id.length > 0 &&
+      Array.isArray(HRUM.SKINS?.LIST) &&
+      HRUM.SKINS.LIST.some((s) => s.id === id)
+    );
+  }
+
+  function trackAchievement(state, type, amount = 1) {
+    if (!state || typeof HRUM.SKINS?.recordEvent !== 'function') return [];
+    const unlocked = HRUM.SKINS.recordEvent(type, amount);
+    if (!Array.isArray(unlocked) || unlocked.length === 0) return [];
+
+    if (!Array.isArray(state.achievementQueue)) {
+      state.achievementQueue = [];
+    }
+    const localHamster = getLocalHamster(state);
+    for (const skin of unlocked) {
+      state.achievementQueue.push(skin);
+      if (state.screen === 'playing' && localHamster) {
+        spawnFloatingText(
+          state,
+          localHamster.x,
+          localHamster.y - 34,
+          `Скин открыт: ${skin.name}!`,
+          '#fde047',
+          1.18,
+          1.5
+        );
+      }
+    }
+    return unlocked;
+  }
+
+  function refreshEquippedSkin(state) {
+    if (!state) return 'classic';
+    const equipped = HRUM.SKINS?.getEquippedSkinId?.() || 'classic';
+    if (state.hamster && (!state.coop?.enabled || state.coop.role !== 'guest')) {
+      state.hamster.skinId = equipped;
+    } else if (state.coop?.enabled && state.coop.role === 'guest' && state.partnerHamster) {
+      state.partnerHamster.skinId = equipped;
+    } else if (state.hamster) {
+      state.hamster.skinId = equipped;
+    }
+    return equipped;
+  }
+
+  function createHamster(x, y, playerId = 'p1', skinId) {
+    const resolvedSkinId =
+      typeof skinId === 'string' && skinId.length > 0
+        ? skinId
+        : playerId === 'p2'
+          ? 'frost'
+          : HRUM.SKINS?.getEquippedSkinId?.() || 'classic';
     return {
       playerId,
+      skinId: resolvedSkinId,
       x,
       y,
       vx: 0,
@@ -12160,6 +13684,7 @@ body.touch-active .boss-status {
       },
       lowHpIntensity: 0,
       heartbeatTimer: 0,
+      achievementQueue: [],
       score: 0,
       grainsCollectedThisLevel: 0,
       totalGrainsCollected: 0,
@@ -12439,6 +13964,9 @@ body.touch-active .boss-status {
     }
 
     base.playerId = snap.playerId || defaultPlayerId;
+    if (typeof snap.skinId === 'string' && snap.skinId.length > 0) {
+      base.skinId = snap.skinId;
+    }
     if (typeof snap.vx === 'number') base.vx = snap.vx;
     if (typeof snap.vy === 'number') base.vy = snap.vy;
     if (typeof snap.hp === 'number') base.hp = snap.hp;
@@ -12759,6 +14287,7 @@ body.touch-active .boss-status {
     endless.bestWave = Math.max(endless.bestWave, w);
     endless.bestScore = Math.max(endless.bestScore, state.score);
     saveEndlessBest(endless.bestWave, endless.bestScore);
+    trackAchievement(state, 'endless_wave', w);
 
     sfx?.playWaveStart?.();
     pushCoopSfx(state, 'wave');
@@ -13042,6 +14571,13 @@ body.touch-active .boss-status {
       state.endless.killedInWave = (state.endless.killedInWave || 0) + 1;
     }
     state.score += tpl.score;
+    if (!rat._achCounted) {
+      rat._achCounted = true;
+      trackAchievement(state, 'rat_kill', 1);
+      if (rat.kind === 'bomber' || rat.kind === 'shaman' || rat.kind === 'armored') {
+        trackAchievement(state, 'special_rat_kill', 1);
+      }
+    }
     sfx?.playRatDeath?.();
 
     const furCount = rat.kind === 'bruiser' ? 20 : 14;
@@ -13086,6 +14622,11 @@ body.touch-active .boss-status {
       state.endless.killedInWave = (state.endless.killedInWave || 0) + 1;
     }
     state.score += tpl.score;
+    if (!bomber._achCounted) {
+      bomber._achCounted = true;
+      trackAchievement(state, 'rat_kill', 1);
+      trackAchievement(state, 'special_rat_kill', 1);
+    }
 
     sfx?.playExplosion?.();
     pushCoopSfx(state, 'explosion');
@@ -13555,6 +15096,7 @@ body.touch-active .boss-status {
     state.score += meta.score;
     state.grainsCollectedThisLevel += 1;
     state.totalGrainsCollected += 1;
+    trackAchievement(state, 'grain_collect', 1);
 
     // Add cheek ammo for hamster seed machine-gun
     const ammoGain = meta.isBuff
@@ -13727,6 +15269,7 @@ body.touch-active .boss-status {
 
     sfx?.playSeedShot?.();
     pushCoopSfx(state, 'seed');
+    trackAchievement(state, 'seed_shot', 1);
     return true;
   }
 
@@ -14437,10 +15980,14 @@ body.touch-active .boss-status {
   function updateHamster(state, input, dt, sfx) {
     updateSingleHamster(state, state.hamster, input, dt, sfx, false);
     if (state.coop?.enabled && state.coop.role === 'host' && state.partnerHamster) {
+      const guestInput = state.coop.guestInput || EMPTY_INPUT;
+      if (isValidSkinId(guestInput.skinId)) {
+        state.partnerHamster.skinId = guestInput.skinId;
+      }
       updateSingleHamster(
         state,
         state.partnerHamster,
-        state.coop.guestInput || EMPTY_INPUT,
+        guestInput,
         dt,
         sfx,
         true
@@ -15890,6 +17437,14 @@ body.touch-active .boss-status {
       pendingCameraSnap.add(state);
       return true;
     },
+
+    unlockAllSkins() {
+      const unlocked = HRUM.SKINS?.unlockAllForDebug?.() || [];
+      if (activeDebugState) {
+        refreshEquippedSkin(activeDebugState);
+      }
+      return unlocked;
+    },
   };
 
   Object.assign(HRUM, {
@@ -15907,6 +17462,8 @@ body.touch-active .boss-status {
     getRemoteHamster,
     getNearestAliveHamster,
     pushCoopSfx,
+    trackAchievement,
+    refreshEquippedSkin,
     returnToTitle,
     startCoopEndlessHost,
     startCoopEndlessGuest,
@@ -15984,10 +17541,42 @@ body.touch-active .boss-status {
       localName: '',
       partnerConnected: false,
       partnerName: '',
+      partnerSkinId: '',
       started: false,
       statusText: '',
       error: '',
     };
+  }
+
+  function getLocalEquippedSkinId() {
+    return HRUM.SKINS && typeof HRUM.SKINS.getEquippedSkinId === 'function'
+      ? HRUM.SKINS.getEquippedSkinId()
+      : 'classic';
+  }
+
+  function applyGuestSkinToHostState(state, skinId) {
+    if (typeof skinId !== 'string' || !skinId) return;
+    session.partnerSkinId = skinId;
+    if (state && state.partnerHamster) {
+      state.partnerHamster.skinId = skinId;
+    }
+  }
+
+  function invokeApplyCoopSnapshot(state, payload, sfx) {
+    if (!state || !payload) return;
+    if (typeof HRUM.applyCoopSnapshot === 'function') {
+      HRUM.applyCoopSnapshot(state, payload, sfx);
+    }
+    const snap = payload.snapshot || payload;
+    if (!snap || typeof snap !== 'object') return;
+    const p1Snap = snap.p1 || snap.hamster;
+    if (p1Snap && typeof p1Snap.skinId === 'string' && state.hamster) {
+      state.hamster.skinId = p1Snap.skinId;
+    }
+    const p2Snap = snap.p2 || snap.partnerHamster;
+    if (p2Snap && typeof p2Snap.skinId === 'string' && state.partnerHamster) {
+      state.partnerHamster.skinId = p2Snap.skinId;
+    }
   }
 
   function normalizeServerBase(url) {
@@ -16346,6 +17935,9 @@ body.touch-active .boss-status {
           p2pLatestState.coop.partnerName = session.partnerName;
         }
       }
+      if (session.role === 'host' && typeof msg.skinId === 'string' && msg.skinId) {
+        applyGuestSkinToHostState(p2pLatestState, msg.skinId);
+      }
       return;
     }
 
@@ -16354,6 +17946,12 @@ body.touch-active .boss-status {
       session.partnerConnected = true;
       if (typeof msg.guestName === 'string' && msg.guestName.trim()) {
         session.partnerName = msg.guestName.trim();
+      }
+      const incomingSkin =
+        (msg.input && typeof msg.input.skinId === 'string' && msg.input.skinId) ||
+        (typeof msg.skinId === 'string' ? msg.skinId : '');
+      if (incomingSkin) {
+        applyGuestSkinToHostState(p2pLatestState, incomingSkin);
       }
       if (p2pLatestState && p2pLatestState.coop) {
         p2pLatestState.coop.partnerConnected = true;
@@ -16386,7 +17984,7 @@ body.touch-active .boss-status {
           const mapData = JSON.parse(joined);
           lastRecvMapVersion = v;
           if (p2pLatestState && typeof HRUM.applyCoopSnapshot === 'function') {
-            HRUM.applyCoopSnapshot(p2pLatestState, { mapVersion: v, mapData }, p2pLatestSfx);
+            invokeApplyCoopSnapshot(p2pLatestState, { mapVersion: v, mapData }, p2pLatestSfx);
           } else {
             p2pPendingMap = { mapVersion: v, mapData };
           }
@@ -16410,7 +18008,7 @@ body.touch-active .boss-status {
       }
       if (msg.snapshot) {
         if (p2pLatestState && typeof HRUM.applyCoopSnapshot === 'function') {
-          HRUM.applyCoopSnapshot(
+          invokeApplyCoopSnapshot(
             p2pLatestState,
             { started: session.started, snapshot: msg.snapshot },
             p2pLatestSfx
@@ -16439,7 +18037,11 @@ body.touch-active .boss-status {
         p2pLatestState.coop.hostAlive = true;
         p2pLatestState.coop.error = '';
       }
-      sendP2PJson({ type: 'meta', name: session.localName || (role === 'host' ? 'Хост' : 'Друг') });
+      sendP2PJson({
+        type: 'meta',
+        name: session.localName || (role === 'host' ? 'Хост' : 'Друг'),
+        skinId: getLocalEquippedSkinId(),
+      });
     };
 
     dc.onmessage = (ev) => {
@@ -16896,6 +18498,7 @@ body.touch-active .boss-status {
       body: JSON.stringify({
         code: cleanCode,
         guestName: cleanName,
+        skinId: getLocalEquippedSkinId(),
       }),
     });
     if (data && data.ok) {
@@ -17014,9 +18617,34 @@ body.touch-active .boss-status {
       state.coop.sfxQueue.length = 0;
     }
 
+    const p1 = compactValue(state.hamster);
+    if (p1) {
+      p1.skinId = (state.hamster && state.hamster.skinId) || getLocalEquippedSkinId();
+    }
+
+    if (
+      state.partnerHamster &&
+      state.coop &&
+      state.coop.guestInput &&
+      typeof state.coop.guestInput.skinId === 'string' &&
+      state.coop.guestInput.skinId
+    ) {
+      state.partnerHamster.skinId = state.coop.guestInput.skinId;
+    } else if (state.partnerHamster && !state.partnerHamster.skinId && session.partnerSkinId) {
+      state.partnerHamster.skinId = session.partnerSkinId;
+    }
+
+    const p2 = compactValue(state.partnerHamster || null);
+    if (p2) {
+      p2.skinId =
+        (state.partnerHamster && state.partnerHamster.skinId) ||
+        session.partnerSkinId ||
+        'frost';
+    }
+
     return {
-      p1: compactValue(state.hamster),
-      p2: compactValue(state.partnerHamster || null),
+      p1,
+      p2,
       rats: compactValue(state.rats || []),
       boss: compactValue(state.boss || null),
       mole: compactValue(state.mole || null),
@@ -17046,6 +18674,7 @@ body.touch-active .boss-status {
   }
 
   function buildGuestInput(localInput) {
+    const skinId = getLocalEquippedSkinId();
     if (!localInput) {
       return {
         up: false,
@@ -17060,6 +18689,7 @@ body.touch-active .boss-status {
         facingAngle: 0,
         usingMouseAim: false,
         autoAim: false,
+        skinId,
       };
     }
     return {
@@ -17075,6 +18705,7 @@ body.touch-active .boss-status {
       facingAngle: compactNum2(localInput.facingAngle || 0),
       usingMouseAim: Boolean(localInput.usingMouseAim),
       autoAim: Boolean(localInput.autoAim),
+      skinId,
     };
   }
 
@@ -17094,12 +18725,12 @@ body.touch-active .boss-status {
         if (p2pPendingMap) {
           const m = p2pPendingMap;
           p2pPendingMap = null;
-          HRUM.applyCoopSnapshot(state, m, sfx);
+          invokeApplyCoopSnapshot(state, m, sfx);
         }
         if (p2pPendingSnap) {
           const sp = p2pPendingSnap;
           p2pPendingSnap = null;
-          HRUM.applyCoopSnapshot(state, sp, sfx);
+          invokeApplyCoopSnapshot(state, sp, sfx);
         }
       }
 
@@ -17143,10 +18774,12 @@ body.touch-active .boss-status {
       }
 
       if (session.role === 'guest') {
+        const guestInput = buildGuestInput(localInput);
         sendP2PJson({
           type: 'input',
           guestName: session.localName || 'Друг',
-          input: buildGuestInput(localInput),
+          skinId: guestInput.skinId,
+          input: guestInput,
         });
       }
       return;
@@ -17222,6 +18855,9 @@ body.touch-active .boss-status {
               state.coop.guestInput = data.guestInput || null;
               state.coop.error = '';
             }
+            if (data.guestInput && typeof data.guestInput.skinId === 'string' && data.guestInput.skinId) {
+              applyGuestSkinToHostState(state, data.guestInput.skinId);
+            }
           } else if (data && data.error) {
             session.error = String(data.error);
             if (state && state.coop) {
@@ -17291,7 +18927,7 @@ body.touch-active .boss-status {
           }
 
           if (typeof HRUM.applyCoopSnapshot === 'function') {
-            HRUM.applyCoopSnapshot(state, data, sfx);
+            invokeApplyCoopSnapshot(state, data, sfx);
           }
         })
         .finally(() => {
@@ -18634,7 +20270,7 @@ body.touch-active .boss-status {
 
   /* ==================== ЕСТЕСТВЕННЫЕ ЩЁЧКИ ХОМЯЧКА ==================== */
 
-  function drawDynamicHamsterCheeks(ctx, hamster, dir, isP2) {
+  function drawDynamicHamsterCheeks(ctx, hamster, dir, isP2, spriteSet) {
     if (dir === 'up') return;
     const baseVis = Math.max(0, Math.min(1, hamster.cheekVisual ?? hamster.cheeksFullness ?? 0));
     const inflate = Math.max(0, hamster.cheekInflatePulse ?? 0);
@@ -18643,9 +20279,10 @@ body.touch-active .boss-status {
 
     // Деликатное поддутие в цвет меха по внешним бокам щёк — без чужеродной чёрной рамки!
     if (swell > 0.14) {
-      const furMain = isP2 ? '#ffffff' : '#fff4e0';
-      const furShade = isP2 ? '#d8eaf8' : '#e8cda8';
-      const blush = '#f79cae';
+      const spPal = spriteSet && spriteSet.palette;
+      const furMain = spPal?.belly || (isP2 ? '#ffffff' : '#fff4e0');
+      const furShade = spPal?.bellyShade || (isP2 ? '#d8eaf8' : '#e8cda8');
+      const blush = spPal?.blush || '#f79cae';
       const extraPx = swell > 0.72 ? 2 : 1;
 
       if (dir === 'down') {
@@ -18692,7 +20329,11 @@ body.touch-active .boss-status {
   }
 
   function drawHamsterSpriteAt(ctx, hamster, x, y, z, alpha, time, isP2 = false) {
-    const spriteSet = isP2 && SPRITES.hamsterP2 ? SPRITES.hamsterP2 : SPRITES.hamster;
+    const resolvedSkinId =
+      hamster.skinId || (!isP2 && HRUM.SKINS?.getEquippedSkinId?.()) || null;
+    const spriteSet =
+      (resolvedSkinId && SPRITES.skins && SPRITES.skins[resolvedSkinId]) ||
+      (isP2 && SPRITES.hamsterP2 ? SPRITES.hamsterP2 : SPRITES.hamster);
     const dir = getHamsterDir(hamster);
     const baseVis = Math.max(0, Math.min(1, hamster.cheekVisual ?? hamster.cheeksFullness ?? 0));
     const inflate = Math.max(0, hamster.cheekInflatePulse ?? 0);
@@ -18738,7 +20379,7 @@ body.touch-active .boss-status {
     ctx.drawImage(sprite, Math.round(-sprite.width * 0.5), Math.round(-sprite.height * 0.72));
 
     if (alpha > 0.5 && !hamster.downed) {
-      drawDynamicHamsterCheeks(ctx, hamster, dir, isP2);
+      drawDynamicHamsterCheeks(ctx, hamster, dir, isP2, spriteSet);
     }
 
     if (hamster.hasCrown) {
@@ -19572,9 +21213,11 @@ body.touch-active .boss-status {
   }
 
   function drawMinimap(ctx, state, width) {
-    if (state.screen === 'title' || state.screen === 'cutscene') return;
+    const editorActive = Boolean(window.HRUM_HUD_EDITOR_ACTIVE);
+    if (!editorActive && (state.screen === 'title' || state.screen === 'cutscene')) return;
 
     const map = state.map;
+    if (!map) return;
     const maxBoxW = 176;
     const maxBoxH = 144;
     const pad = 8;
@@ -19595,7 +21238,27 @@ body.touch-active .boss-status {
     const originX = boxX + Math.floor((boxW - contentW) * 0.5);
     const originY = boxY + pad + headerH;
 
+    // Применяем кастомную раскладку миникарты (dx, dy, scale вокруг правого верхнего угла, opacity)
+    const mmLayout = HRUM.HUD_LAYOUT?.get?.('minimap') || { dx: 0, dy: 0, scale: 1, opacity: 1 };
+    const mmDx = mmLayout.dx || 0;
+    const mmDy = mmLayout.dy || 0;
+    const mmScale = mmLayout.scale || 1;
+    const mmOpacity = mmLayout.opacity ?? 1;
+    const anchorX = boxX + boxW;
+    const anchorY = boxY;
+
+    window.HRUM_MINIMAP_RECT = {
+      x: Math.round(anchorX + mmDx - (boxW + 3) * mmScale),
+      y: Math.round(anchorY + mmDy - 3 * mmScale),
+      width: Math.round((boxW + 6) * mmScale),
+      height: Math.round((boxH + 6) * mmScale),
+    };
+
     ctx.save();
+    ctx.globalAlpha = Math.max(0.2, Math.min(1, mmOpacity));
+    ctx.translate(anchorX + mmDx, anchorY + mmDy);
+    ctx.scale(mmScale, mmScale);
+    ctx.translate(-anchorX, -anchorY);
 
     ctx.fillStyle = '#0e0805';
     ctx.fillRect(boxX - 3, boxY - 3, boxW + 6, boxH + 6);
@@ -20090,23 +21753,42 @@ body.touch-active .boss-status {
   }
   hydrateStaticIcons();
 
-  // Титульный пиксельный портрет хомячка в короне
+  // Титульный пиксельный портрет хомячка (в текущем экипированном скине)
   const titlePortraitCanvas = getEl('title-portrait');
   const titlePortraitCtx = titlePortraitCanvas.getContext('2d');
-  if (titlePortraitCtx && SPRITES?.portraits?.crown) {
+
+  function getSkinSpritesById(skinId, isP2 = false) {
+    if (skinId && SPRITES?.skins && SPRITES.skins[skinId]) {
+      return SPRITES.skins[skinId];
+    }
+    return isP2 && SPRITES?.hamsterP2 ? SPRITES.hamsterP2 : SPRITES?.hamster;
+  }
+
+  function renderTitlePortrait() {
+    if (!titlePortraitCtx) return;
+    const equippedId = HRUM.SKINS?.getEquippedSkinId?.() || 'classic';
+    const skinSp = getSkinSpritesById(equippedId, false);
+    const img =
+      skinSp?.portraits?.normal ||
+      SPRITES?.portraits?.normal ||
+      SPRITES?.portraits?.crown;
+    if (!img) return;
     titlePortraitCtx.imageSmoothingEnabled = false;
     titlePortraitCtx.clearRect(0, 0, titlePortraitCanvas.width, titlePortraitCanvas.height);
     titlePortraitCtx.drawImage(
-      SPRITES.portraits.crown,
+      img,
       0,
       0,
       titlePortraitCanvas.width,
       titlePortraitCanvas.height
     );
   }
+  renderTitlePortrait();
 
   // Элементы HUD и экранов
   const hudEl = getEl('hud');
+  const hudDockEl = document.querySelector('.hud-dock');
+  const zoomControlsEl = getEl('zoom-controls');
   const levelBadgeEl = getEl('level-badge');
 
   const portraitFrameEl = getEl('portrait-frame');
@@ -20164,6 +21846,7 @@ body.touch-active .boss-status {
   const pauseSubEl = getEl('pause-sub');
   const btnResumeEl = getEl('btn-resume');
   const btnPauseRestartEl = getEl('btn-pause-restart');
+  const btnPauseHudEditorEl = getEl('btn-pause-hud-editor');
   const btnPauseMenuEl = getEl('btn-pause-menu');
 
   const screenCoopEl = getEl('screen-coop');
@@ -20215,11 +21898,37 @@ body.touch-active .boss-status {
   const btnStartEndlessEl = getEl('btn-start-endless');
   const btnOpenCoopEl = getEl('btn-open-coop');
   const endlessBestLabelEl = getEl('endless-best-label');
+  const btnOpenSkinsEl = getEl('btn-open-skins');
+  const btnOpenHudEditorEl = getEl('btn-open-hud-editor');
   const btnToggleTouchEl = getEl('btn-toggle-touch');
   const btnRetryEl = getEl('btn-retry');
   const btnGoMenuEl = getEl('btn-go-menu');
   const btnPlayAgainEl = getEl('btn-play-again');
   const btnVicMenuEl = getEl('btn-vic-menu');
+
+  // Экран скинов, тост достижений и редактор HUD
+  const screenSkinsEl = getEl('screen-skins');
+  const skinsCountLabelEl = getEl('skins-count-label');
+  const skinsGridEl = getEl('skins-grid');
+  const btnSkinsBackEl = getEl('btn-skins-back');
+
+  const achToastEl = getEl('ach-toast');
+  const achToastIconEl = getEl('ach-toast-icon');
+  const achToastIconCtx = achToastIconEl.getContext('2d');
+  const achToastTitleEl = getEl('ach-toast-title');
+  const achToastDescEl = getEl('ach-toast-desc');
+
+  const hudEditorEl = getEl('hud-editor');
+  const hudEditorBoxesEl = getEl('hud-editor-boxes');
+  const hudEditorPanelEl = getEl('hud-editor-panel');
+  const hudEdSelectedNameEl = getEl('hud-ed-selected-name');
+  const hudEdScaleEl = getEl('hud-ed-scale');
+  const hudEdScaleValEl = getEl('hud-ed-scale-val');
+  const hudEdOpacityEl = getEl('hud-ed-opacity');
+  const hudEdOpacityValEl = getEl('hud-ed-opacity-val');
+  const btnHudEdResetOneEl = getEl('btn-hud-ed-reset-one');
+  const btnHudEdResetAllEl = getEl('btn-hud-ed-reset-all');
+  const btnHudEdSaveEl = getEl('btn-hud-ed-save');
 
   const goLevelLabelEl = getEl('go-level-label');
   const goLevelEl = getEl('go-level');
@@ -20282,10 +21991,16 @@ body.touch-active .boss-status {
     mouseY: 0,
     facingAngle: 0,
     usingMouseAim: false,
+    skinId: HRUM.SKINS?.getEquippedSkinId?.() || 'classic',
   };
 
   let pauseMenuOpen = false;
   let coopLobbyOpen = false;
+  let skinsModalOpen = false;
+  let hudEditorOpen = false;
+  let hudEditorSource = 'title';
+  let hudEditorSelectedKey = 'joy';
+  let achToastTimer = 0;
 
   let canvasWidth = window.innerWidth;
   let canvasHeight = window.innerHeight;
@@ -20330,22 +22045,461 @@ body.touch-active .boss-status {
   }
 
   function applyTouchUiMode() {
-    const active = isTouchActive();
+    const active = hudEditorOpen ? true : isTouchActive();
     document.body.classList.toggle('touch-active', active);
     touchControlsEl.classList.toggle(
       'hidden',
-      !active || state.screen !== 'playing' || pauseMenuOpen || coopLobbyOpen
+      hudEditorOpen
+        ? false
+        : !active || state.screen !== 'playing' || pauseMenuOpen || coopLobbyOpen || skinsModalOpen
     );
 
+    const effectiveTouch = isTouchActive();
     const label =
       touchPref === 'on'
         ? 'Сенсор: ВКЛ'
         : touchPref === 'off'
           ? 'Сенсор: ВЫКЛ'
-          : `Сенсор: авто (${active ? 'вкл' : 'выкл'})`;
+          : `Сенсор: авто (${effectiveTouch ? 'вкл' : 'выкл'})`;
     btnToggleTouchEl.textContent = label;
-    btnToggleTouchEl.classList.toggle('active', active);
+    btnToggleTouchEl.classList.toggle('active', effectiveTouch);
   }
+
+  /* ==================== ПРИМЕНЕНИЕ КАСТОМНОЙ РАСКЛАДКИ HUD ==================== */
+
+  const HUD_DOM_MAP = {
+    joy: touchJoyBaseEl,
+    btnClaw: btnTouchClawEl,
+    btnGun: btnTouchGunEl,
+    btnDash: btnTouchDashEl,
+    dock: hudDockEl,
+    zoom: zoomControlsEl,
+    boss: bossHudEl,
+  };
+
+  function applyHudLayout() {
+    const all = HRUM.HUD_LAYOUT?.getAll?.();
+    if (!all) return;
+    for (const [key, el] of Object.entries(HUD_DOM_MAP)) {
+      if (!el) continue;
+      const cfg = all[key] || { dx: 0, dy: 0, scale: 1, opacity: 1 };
+      el.style.setProperty('--hud-dx', `${Math.round(cfg.dx || 0)}px`);
+      el.style.setProperty('--hud-dy', `${Math.round(cfg.dy || 0)}px`);
+      el.style.setProperty('--hud-scale', String(cfg.scale ?? 1));
+      el.style.setProperty('--hud-opacity', String(cfg.opacity ?? 1));
+    }
+    if (hudEditorOpen) {
+      syncHudEditorBoxes();
+    }
+  }
+
+  /* ==================== СКИНЫ И ДОСТИЖЕНИЯ ==================== */
+
+  function updateSkinsButtonBadge() {
+    if (!HRUM.SKINS) return;
+    const total = HRUM.SKINS.getAll().length;
+    const unlocked = HRUM.SKINS.getProfile().unlocked.length;
+    btnOpenSkinsEl.textContent = `СКИНЫ ${unlocked}/${total}`;
+  }
+
+  function renderSkinsModal() {
+    if (!HRUM.SKINS) return;
+    const list = HRUM.SKINS.getAll();
+    const equippedId = HRUM.SKINS.getEquippedSkinId();
+    const unlockedCount = HRUM.SKINS.getProfile().unlocked.length;
+
+    skinsCountLabelEl.textContent = `Открыто: ${unlockedCount} / ${list.length}`;
+    updateSkinsButtonBadge();
+    skinsGridEl.textContent = '';
+
+    for (const skin of list) {
+      const unlocked = HRUM.SKINS.isUnlocked(skin.id);
+      const equipped = equippedId === skin.id;
+      const prog = HRUM.SKINS.getProgress(skin.id);
+
+      const card = document.createElement('div');
+      card.className = `skin-card ${equipped ? 'equipped' : unlocked ? 'unlocked' : 'locked'}`;
+
+      const pill = document.createElement('span');
+      pill.className = `skin-status-pill ${equipped ? 'equipped' : unlocked ? 'unlocked' : 'locked'}`;
+      pill.textContent = equipped ? 'НАДЕТ' : unlocked ? 'ОТКРЫТ' : 'ЗАМОК';
+
+      const prevWrap = document.createElement('div');
+      prevWrap.className = 'skin-preview-wrap';
+      const prevCanvas = document.createElement('canvas');
+      prevCanvas.className = 'skin-preview-canvas';
+      prevCanvas.width = 52;
+      prevCanvas.height = 52;
+      const pctx = prevCanvas.getContext('2d');
+      const spSet = getSkinSpritesById(skin.id, false);
+      const spImg = spSet?.down?.[0] || spSet?.portraits?.normal;
+      if (pctx && spImg) {
+        pctx.imageSmoothingEnabled = false;
+        pctx.clearRect(0, 0, 52, 52);
+        const drawSize = 44;
+        pctx.drawImage(spImg, 4, 4, drawSize, drawSize);
+      }
+      prevWrap.append(prevCanvas);
+
+      const nameEl = document.createElement('div');
+      nameEl.className = 'skin-name';
+      nameEl.textContent = skin.name;
+
+      const descEl = document.createElement('div');
+      descEl.className = 'skin-desc';
+      descEl.textContent = skin.desc;
+
+      const achBox = document.createElement('div');
+      achBox.className = 'skin-ach-box';
+
+      const achTitle = document.createElement('div');
+      achTitle.className = 'skin-ach-title';
+      achTitle.textContent = skin.achTitle;
+
+      const achDesc = document.createElement('div');
+      achDesc.className = 'skin-ach-desc';
+      achDesc.textContent = skin.achDesc;
+
+      achBox.append(achTitle, achDesc);
+
+      if (skin.metric && skin.target > 0) {
+        const progRow = document.createElement('div');
+        progRow.className = 'skin-progress-row';
+
+        const track = document.createElement('div');
+        track.className = 'skin-progress-track';
+        const fill = document.createElement('div');
+        fill.className = 'skin-progress-fill';
+        fill.style.width = `${Math.round(prog.ratio * 100)}%`;
+        track.append(fill);
+
+        const pText = document.createElement('span');
+        pText.className = 'skin-progress-text';
+        pText.textContent = `${prog.current}/${prog.target}`;
+
+        progRow.append(track, pText);
+        achBox.append(progRow);
+      }
+
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = equipped
+        ? 'primary-btn victory-btn skin-action-btn'
+        : unlocked
+          ? 'primary-btn skin-action-btn'
+          : 'secondary-btn skin-action-btn';
+      btn.textContent = equipped ? 'НАДЕТ' : unlocked ? 'НАДЕТЬ' : 'ЗАКРЫТО';
+      btn.disabled = equipped || !unlocked;
+
+      if (unlocked && !equipped) {
+        btn.addEventListener('click', () => {
+          if (HRUM.SKINS.equipSkin(skin.id)) {
+            input.skinId = skin.id;
+            const localH = HRUM.getLocalHamster?.(state) || state.hamster;
+            if (localH) localH.skinId = skin.id;
+            if (state.hamster && (!state.coop?.enabled || state.coop.role !== 'guest')) {
+              state.hamster.skinId = skin.id;
+            }
+            hudCache.portraitKey = '';
+            renderTitlePortrait();
+            renderSkinsModal();
+          }
+        });
+      }
+
+      card.append(pill, prevWrap, nameEl, descEl, achBox, btn);
+      skinsGridEl.append(card);
+    }
+  }
+
+  function openSkinsModal() {
+    closePauseMenu();
+    closeCoopLobby({ leave: true, showTitle: false });
+    if (hudEditorOpen) closeHudEditor();
+    skinsModalOpen = true;
+    clearInput();
+    renderSkinsModal();
+    screenTitleEl.classList.add('hidden');
+    screenSkinsEl.classList.remove('hidden');
+    applyTouchUiMode();
+  }
+
+  function closeSkinsModal() {
+    skinsModalOpen = false;
+    screenSkinsEl.classList.add('hidden');
+    if (state.screen === 'title' && !coopLobbyOpen && !hudEditorOpen) {
+      screenTitleEl.classList.remove('hidden');
+    }
+    applyTouchUiMode();
+  }
+
+  function showAchievementToast(skin) {
+    if (!skin) return;
+    achToastTitleEl.textContent = 'НОВОЕ ДОСТИЖЕНИЕ!';
+    achToastDescEl.textContent = `Скин «${skin.name}» открыт!`;
+    if (achToastIconCtx) {
+      const spSet = getSkinSpritesById(skin.id, false);
+      const img = spSet?.down?.[0] || spSet?.portraits?.normal;
+      achToastIconCtx.imageSmoothingEnabled = false;
+      achToastIconCtx.clearRect(0, 0, achToastIconEl.width, achToastIconEl.height);
+      if (img) {
+        achToastIconCtx.drawImage(img, 2, 2, achToastIconEl.width - 4, achToastIconEl.height - 4);
+      }
+    }
+    achToastEl.classList.remove('hidden');
+    achToastTimer = 3.6;
+    updateSkinsButtonBadge();
+  }
+
+  function tickAchievementToast(dt) {
+    if (achToastTimer > 0) {
+      achToastTimer -= dt;
+      if (achToastTimer <= 0) {
+        achToastTimer = 0;
+        achToastEl.classList.add('hidden');
+      }
+    }
+    if (achToastTimer <= 0 && Array.isArray(state.achievementQueue) && state.achievementQueue.length > 0) {
+      const nextSkin = state.achievementQueue.shift();
+      showAchievementToast(nextSkin);
+    }
+  }
+
+  /* ==================== ИНТЕРАКТИВНЫЙ РЕДАКТОР РАСКЛАДКИ HUD ==================== */
+
+  const hudEdBoxMap = new Map();
+  let hudEdDragState = null;
+
+  function syncHudEditorSliders() {
+    const cfg = HRUM.HUD_LAYOUT?.get?.(hudEditorSelectedKey) || { dx: 0, dy: 0, scale: 1, opacity: 1 };
+    const meta = HRUM.HUD_LAYOUT?.META?.[hudEditorSelectedKey];
+    hudEdSelectedNameEl.textContent = meta?.label || hudEditorSelectedKey;
+
+    const scalePct = Math.round((cfg.scale ?? 1) * 100);
+    const opacityPct = Math.round((cfg.opacity ?? 1) * 100);
+    hudEdScaleEl.value = String(scalePct);
+    hudEdScaleValEl.textContent = `${scalePct}%`;
+    hudEdOpacityEl.value = String(opacityPct);
+    hudEdOpacityValEl.textContent = `${opacityPct}%`;
+
+    for (const [k, boxEl] of hudEdBoxMap.entries()) {
+      boxEl.classList.toggle('selected', k === hudEditorSelectedKey);
+    }
+  }
+
+  function selectHudEditorKey(key) {
+    if (!HRUM.HUD_LAYOUT?.META?.[key]) return;
+    hudEditorSelectedKey = key;
+    syncHudEditorSliders();
+  }
+
+  function getHudElementRect(key) {
+    if (key === 'minimap') {
+      if (window.HRUM_MINIMAP_RECT && window.HRUM_MINIMAP_RECT.width > 0) {
+        return window.HRUM_MINIMAP_RECT;
+      }
+      return { x: Math.max(10, canvasWidth - 190), y: 10, width: 178, height: 146 };
+    }
+    const el = HUD_DOM_MAP[key];
+    if (!el) return null;
+    const r = el.getBoundingClientRect();
+    if (r.width <= 1 || r.height <= 1) return null;
+    return { x: r.left, y: r.top, width: r.width, height: r.height };
+  }
+
+  function syncHudEditorBoxes() {
+    if (!hudEditorOpen) return;
+    for (const [key, boxEl] of hudEdBoxMap.entries()) {
+      const r = getHudElementRect(key);
+      if (!r) {
+        boxEl.classList.add('hidden');
+        continue;
+      }
+      boxEl.classList.remove('hidden');
+      boxEl.style.left = `${Math.round(r.x)}px`;
+      boxEl.style.top = `${Math.round(r.y)}px`;
+      boxEl.style.width = `${Math.round(r.width)}px`;
+      boxEl.style.height = `${Math.round(r.height)}px`;
+    }
+  }
+
+  function buildHudEditorBoxes() {
+    hudEditorBoxesEl.textContent = '';
+    hudEdBoxMap.clear();
+    const keys = HRUM.HUD_LAYOUT?.KEYS || [];
+    for (const key of keys) {
+      const box = document.createElement('div');
+      box.className = 'hud-ed-box';
+      box.dataset.hudKey = key;
+
+      const lbl = document.createElement('span');
+      lbl.className = 'hud-ed-box-label';
+      lbl.textContent = HRUM.HUD_LAYOUT?.META?.[key]?.label || key;
+      box.append(lbl);
+
+      box.addEventListener('pointerdown', (e) => {
+        if (e.button !== 0 && e.pointerType === 'mouse') return;
+        e.preventDefault();
+        e.stopPropagation();
+        selectHudEditorKey(key);
+        const cur = HRUM.HUD_LAYOUT.get(key);
+        hudEdDragState = {
+          key,
+          pointerId: e.pointerId,
+          startX: e.clientX,
+          startY: e.clientY,
+          origDx: cur.dx || 0,
+          origDy: cur.dy || 0,
+          boxEl: box,
+        };
+        box.classList.add('dragging');
+        try {
+          box.setPointerCapture(e.pointerId);
+        } catch {}
+      });
+
+      box.addEventListener('pointermove', (e) => {
+        if (!hudEdDragState || hudEdDragState.pointerId !== e.pointerId) return;
+        e.preventDefault();
+        const nextDx = Math.round(hudEdDragState.origDx + (e.clientX - hudEdDragState.startX));
+        const nextDy = Math.round(hudEdDragState.origDy + (e.clientY - hudEdDragState.startY));
+        HRUM.HUD_LAYOUT.set(hudEdDragState.key, { dx: nextDx, dy: nextDy }, false);
+        applyHudLayout();
+      });
+
+      const endDrag = (e) => {
+        if (!hudEdDragState || hudEdDragState.pointerId !== e.pointerId) return;
+        hudEdDragState.boxEl.classList.remove('dragging');
+        hudEdDragState = null;
+        HRUM.HUD_LAYOUT.save();
+        syncHudEditorBoxes();
+      };
+      box.addEventListener('pointerup', endDrag);
+      box.addEventListener('pointercancel', endDrag);
+
+      hudEditorBoxesEl.append(box);
+      hudEdBoxMap.set(key, box);
+    }
+  }
+
+  function openHudEditor(source = 'title') {
+    if (!HRUM.HUD_LAYOUT) return;
+    hudEditorSource = source;
+    if (source === 'pause') {
+      pauseMenuOpen = false;
+      screenPauseEl.classList.add('hidden');
+    } else {
+      closePauseMenu();
+      closeCoopLobby({ leave: true, showTitle: false });
+      closeSkinsModal();
+      screenTitleEl.classList.add('hidden');
+    }
+
+    hudEditorOpen = true;
+    window.HRUM_HUD_EDITOR_ACTIVE = true;
+    document.body.classList.add('hud-editor-open');
+    clearInput();
+    if (!state.coop?.enabled) {
+      state.paused = true;
+    }
+
+    // Показываем полный HUD (включая тач-элементы, зум, миникарту и превью босс-бара)
+    hudEl.classList.remove('hidden');
+    bossHudEl.classList.remove('hidden');
+    document.body.classList.add('boss-visible');
+    if (!bossNameEl.textContent) {
+      bossNameEl.textContent = 'КРОТ-ЗЕМЛЕКОП';
+      bossHpTextEl.textContent = '340 / 340';
+    }
+    applyTouchUiMode();
+    applyHudLayout();
+
+    hudEditorEl.classList.remove('hidden');
+    buildHudEditorBoxes();
+    selectHudEditorKey(hudEditorSelectedKey || 'joy');
+    requestAnimationFrame(() => {
+      syncHudEditorBoxes();
+    });
+  }
+
+  function closeHudEditor() {
+    if (!hudEditorOpen) return;
+    hudEditorOpen = false;
+    window.HRUM_HUD_EDITOR_ACTIVE = false;
+    document.body.classList.remove('hud-editor-open');
+    hudEdDragState = null;
+    hudEditorEl.classList.add('hidden');
+    HRUM.HUD_LAYOUT?.save?.();
+
+    hudCache.screen = null;
+    hudCache.bossVisible = null;
+
+    if (hudEditorSource === 'pause' && state.screen === 'playing') {
+      applyTouchUiMode();
+      syncHud(state);
+      openPauseMenu();
+      return;
+    }
+
+    if (state.screen === 'title') {
+      state.paused = false;
+      hudEl.classList.add('hidden');
+      bossHudEl.classList.add('hidden');
+      document.body.classList.remove('boss-visible');
+      screenTitleEl.classList.remove('hidden');
+    } else {
+      state.paused = false;
+    }
+    applyTouchUiMode();
+    syncHud(state);
+  }
+
+  hudEdScaleEl.addEventListener('input', () => {
+    const pct = Math.max(60, Math.min(150, Number(hudEdScaleEl.value) || 100));
+    hudEdScaleValEl.textContent = `${pct}%`;
+    HRUM.HUD_LAYOUT?.set?.(hudEditorSelectedKey, { scale: pct / 100 }, false);
+    applyHudLayout();
+  });
+  hudEdScaleEl.addEventListener('change', () => {
+    HRUM.HUD_LAYOUT?.save?.();
+  });
+
+  hudEdOpacityEl.addEventListener('input', () => {
+    const pct = Math.max(25, Math.min(100, Number(hudEdOpacityEl.value) || 100));
+    hudEdOpacityValEl.textContent = `${pct}%`;
+    HRUM.HUD_LAYOUT?.set?.(hudEditorSelectedKey, { opacity: pct / 100 }, false);
+    applyHudLayout();
+  });
+  hudEdOpacityEl.addEventListener('change', () => {
+    HRUM.HUD_LAYOUT?.save?.();
+  });
+
+  btnHudEdResetOneEl.addEventListener('click', () => {
+    btnHudEdResetOneEl.blur();
+    HRUM.HUD_LAYOUT?.resetOne?.(hudEditorSelectedKey, true);
+    applyHudLayout();
+    syncHudEditorSliders();
+    requestAnimationFrame(syncHudEditorBoxes);
+  });
+
+  btnHudEdResetAllEl.addEventListener('click', () => {
+    btnHudEdResetAllEl.blur();
+    HRUM.HUD_LAYOUT?.resetAll?.(true);
+    applyHudLayout();
+    syncHudEditorSliders();
+    requestAnimationFrame(syncHudEditorBoxes);
+  });
+
+  btnHudEdSaveEl.addEventListener('click', () => {
+    btnHudEdSaveEl.blur();
+    closeHudEditor();
+  });
+
+  window.addEventListener('resize', () => {
+    if (hudEditorOpen) {
+      requestAnimationFrame(syncHudEditorBoxes);
+    }
+  });
 
   btnToggleTouchEl.addEventListener('click', () => {
     btnToggleTouchEl.blur();
@@ -20415,7 +22569,7 @@ body.touch-active .boss-status {
   touchJoyZoneEl.addEventListener(
     'touchstart',
     (e) => {
-      if (state.screen !== 'playing' || pauseMenuOpen || coopLobbyOpen) return;
+      if (state.screen !== 'playing' || pauseMenuOpen || coopLobbyOpen || skinsModalOpen || hudEditorOpen) return;
       e.preventDefault();
       if (joyTouchId !== null) return;
       const t = e.changedTouches[0];
@@ -20457,7 +22611,7 @@ body.touch-active .boss-status {
 
   // Поддержка проверки джойстика мышью при ?touch=1 на десктопе
   touchJoyZoneEl.addEventListener('mousedown', (e) => {
-    if (state.screen !== 'playing' || pauseMenuOpen || coopLobbyOpen || e.button !== 0) return;
+    if (state.screen !== 'playing' || pauseMenuOpen || coopLobbyOpen || skinsModalOpen || hudEditorOpen || e.button !== 0) return;
     e.preventDefault();
     e.stopPropagation();
     joyMouseActive = true;
@@ -20479,7 +22633,7 @@ body.touch-active .boss-status {
     btn.addEventListener(
       'touchstart',
       (e) => {
-        if (state.screen !== 'playing' || pauseMenuOpen || coopLobbyOpen) return;
+        if (state.screen !== 'playing' || pauseMenuOpen || coopLobbyOpen || skinsModalOpen || hudEditorOpen) return;
         e.preventDefault();
         e.stopPropagation();
         if (activeTouchId !== null) return;
@@ -20510,7 +22664,7 @@ body.touch-active .boss-status {
     btn.addEventListener('touchcancel', endTouch, { passive: false });
 
     btn.addEventListener('mousedown', (e) => {
-      if (state.screen !== 'playing' || pauseMenuOpen || coopLobbyOpen || e.button !== 0) return;
+      if (state.screen !== 'playing' || pauseMenuOpen || coopLobbyOpen || skinsModalOpen || hudEditorOpen || e.button !== 0) return;
       e.preventDefault();
       e.stopPropagation();
       activeMouse = true;
@@ -21357,9 +23511,29 @@ body.touch-active .boss-status {
     handleRetryCurrentMode();
   });
 
+  btnPauseHudEditorEl.addEventListener('click', () => {
+    btnPauseHudEditorEl.blur();
+    openHudEditor('pause');
+  });
+
   btnPauseMenuEl.addEventListener('click', () => {
     btnPauseMenuEl.blur();
     handleReturnToMenu();
+  });
+
+  btnOpenSkinsEl.addEventListener('click', () => {
+    btnOpenSkinsEl.blur();
+    openSkinsModal();
+  });
+
+  btnSkinsBackEl.addEventListener('click', () => {
+    btnSkinsBackEl.blur();
+    closeSkinsModal();
+  });
+
+  btnOpenHudEditorEl.addEventListener('click', () => {
+    btnOpenHudEditorEl.blur();
+    openHudEditor('title');
   });
 
   tabCoopP2pEl.addEventListener('click', () => {
@@ -21507,6 +23681,16 @@ body.touch-active .boss-status {
     const code = e.code;
 
     if (code === 'Escape' && !e.repeat) {
+      if (hudEditorOpen) {
+        e.preventDefault();
+        closeHudEditor();
+        return;
+      }
+      if (skinsModalOpen) {
+        e.preventDefault();
+        closeSkinsModal();
+        return;
+      }
       if (coopLobbyOpen) {
         e.preventDefault();
         closeCoopLobby({ leave: true, showTitle: true });
@@ -21538,7 +23722,7 @@ body.touch-active .boss-status {
       return;
     }
 
-    if (pauseMenuOpen || coopLobbyOpen) {
+    if (pauseMenuOpen || coopLobbyOpen || skinsModalOpen || hudEditorOpen) {
       return;
     }
 
@@ -21688,7 +23872,7 @@ body.touch-active .boss-status {
   });
 
   canvas.addEventListener('mousedown', (e) => {
-    if (state.screen !== 'playing' || pauseMenuOpen || coopLobbyOpen) return;
+    if (state.screen !== 'playing' || pauseMenuOpen || coopLobbyOpen || skinsModalOpen || hudEditorOpen) return;
     updateMousePos(e);
     input.usingMouseAim = true;
     input.autoAim = false;
@@ -21723,7 +23907,7 @@ body.touch-active .boss-status {
   canvas.addEventListener(
     'wheel',
     (e) => {
-      if (state.screen !== 'playing' || pauseMenuOpen || coopLobbyOpen) return;
+      if (state.screen !== 'playing' || pauseMenuOpen || coopLobbyOpen || skinsModalOpen || hudEditorOpen) return;
       e.preventDefault();
       changeCameraZoom(e.deltaY > 0 ? -0.12 : 0.12);
     },
@@ -21939,12 +24123,17 @@ body.touch-active .boss-status {
     }
   }
 
-  // Живой портрет хомячка с деликатным упругим надуванием и сдуванием щёчек!
+  // Живой портрет хомячка с деликатным упругим надуванием и сдуванием щёчек (в текущем скине!)
   function syncPortrait(hamster) {
     if (!hudPortraitCtx || !SPRITES?.portraits) return;
 
     const isP2 = Boolean(state.partnerHamster && hamster === state.partnerHamster);
-    const portraitSet = isP2 && SPRITES.portraitsP2 ? SPRITES.portraitsP2 : SPRITES.portraits;
+    const skinId =
+      hamster.skinId ||
+      (!isP2 && HRUM.SKINS?.getEquippedSkinId?.()) ||
+      (isP2 ? 'frost' : 'classic');
+    const skinSp = getSkinSpritesById(skinId, isP2);
+    const portraitSet = skinSp?.portraits || (isP2 && SPRITES.portraitsP2 ? SPRITES.portraitsP2 : SPRITES.portraits);
 
     let mode = 'normal';
     if (hamster.hasCrown) {
@@ -21963,7 +24152,7 @@ body.touch-active .boss-status {
     const scaleX = Math.max(0.92, Math.min(1.14, 1 + baseVis * 0.045 + inflate * 0.07 - deflate * 0.05));
     const qScale = Math.round(scaleX * 50);
     const puff = deflate > 0.35 ? 1 : 0;
-    const portraitKey = `${isP2 ? 'p2' : 'p1'}|${mode}|${qScale}|${puff}`;
+    const portraitKey = `${skinId}|${mode}|${qScale}|${puff}`;
 
     if (hudCache.portraitKey !== portraitKey) {
       hudCache.portraitKey = portraitKey;
@@ -22013,10 +24202,13 @@ body.touch-active .boss-status {
         closeCoopLobby({ leave: false, showTitle: false });
       }
 
-      const showHud = st.screen === 'playing';
+      const showHud = st.screen === 'playing' || hudEditorOpen;
       hudEl.classList.toggle('hidden', !showHud);
       cutsceneBarEl.classList.toggle('hidden', st.screen !== 'cutscene');
-      screenTitleEl.classList.toggle('hidden', st.screen !== 'title' || coopLobbyOpen);
+      screenTitleEl.classList.toggle(
+        'hidden',
+        st.screen !== 'title' || coopLobbyOpen || skinsModalOpen || hudEditorOpen
+      );
       screenGameoverEl.classList.toggle('hidden', st.screen !== 'gameover');
       screenVictoryEl.classList.toggle('hidden', st.screen !== 'victory');
       applyTouchUiMode();
@@ -22285,11 +24477,12 @@ body.touch-active .boss-status {
       : null;
 
     const bossKind = activeBoss ? 'rat_king' : activeMole ? 'mole' : '';
-    const bossVisible = bossKind.length > 0;
+    const bossVisible = bossKind.length > 0 || hudEditorOpen;
 
     if (hudCache.bossVisible !== bossVisible) {
       hudCache.bossVisible = bossVisible;
       bossHudEl.classList.toggle('hidden', !bossVisible);
+      document.body.classList.toggle('boss-visible', bossVisible);
     }
     if (hudCache.bossKind !== bossKind) {
       hudCache.bossKind = bossKind;
@@ -22391,7 +24584,7 @@ body.touch-active .boss-status {
     }
 
     // Синхронизируем input.facingAngle для гостя в онлайн-коопе
-    if (state.screen === 'playing' && !pauseMenuOpen && !coopLobbyOpen) {
+    if (state.screen === 'playing' && !pauseMenuOpen && !coopLobbyOpen && !skinsModalOpen && !hudEditorOpen) {
       if (input.usingMouseAim) {
         updateHamsterMouseAim(state, input);
         const localH = HRUM.getLocalHamster?.(state) || state.hamster;
@@ -22412,19 +24605,26 @@ body.touch-active .boss-status {
     if (coopLobbyOpen) {
       syncCoopLobbyStatus(now);
     }
+    tickAchievementToast(dt);
     sfx.updateMusic?.(state, dt);
     ctx.setTransform(currentDpr, 0, 0, currentDpr, 0, 0);
     ctx.imageSmoothingEnabled = false;
     renderGame(ctx, state, canvasWidth, canvasHeight);
     syncHud(state);
+    if (hudEditorOpen) {
+      syncHudEditorBoxes();
+    }
 
     requestAnimationFrame(frame);
   }
 
   // Первый холостой тик регистрирует activeDebugState в HRUM_DEBUG
   updateGame(state, input, 0, canvasWidth, canvasHeight, sfx);
+  applyHudLayout();
+  updateSkinsButtonBadge();
+  renderTitlePortrait();
 
-  // Поддержка прямого перехода к сценам проверки (?scene=play|boss|cutscene|mole|endless|coop&wave=10&lowhp=1&ammo=20&touch=1)
+  // Поддержка прямого перехода к сценам проверки (?scene=play|boss|cutscene|mole|endless|coop|skins|hudeditor&wave=10&lowhp=1&ammo=20&touch=1)
   try {
     const params = new URLSearchParams(window.location.search);
 
@@ -22440,6 +24640,18 @@ body.touch-active .boss-status {
 
     if (sceneParam === 'play') {
       handleStartCampaign();
+    } else if (sceneParam === 'skins') {
+      openSkinsModal();
+    } else if (sceneParam === 'hudeditor') {
+      touchPref = 'on';
+      if (typeof window.HRUM_DEBUG?.jumpToMole === 'function') {
+        window.HRUM_DEBUG.jumpToMole();
+      } else {
+        handleStartCampaign();
+      }
+      requestAnimationFrame(() => {
+        openHudEditor('title');
+      });
     } else if (sceneParam === 'boss' && window.HRUM_DEBUG?.jumpToBoss) {
       window.HRUM_DEBUG.jumpToBoss();
     } else if (sceneParam === 'cutscene' && window.HRUM_DEBUG?.triggerCutscene) {
