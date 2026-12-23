@@ -55,7 +55,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release create v1.6 hrum-norka.apk \
-            --title "Хрум-Норка v1.6 (Android APK)" \
-            --notes "Новое в v1.6: исправлено ложное сообщение «комната заполнена» (идемпотентный clientId и защита от двойного входа), исправлена пропажа/телепорт друга при старте (запрет отправки карты 1-го уровня до старта, уникальный mapVersion и мгновенный пуш старта), исправлены неработающие кнопки управления у гостя (input latch, корректный переход на экран игры и window touchend), увеличен таймаут Keep-Alive до 15s." \
-            || gh release upload v1.6 hrum-norka.apk --clobber
+          gh release create v1.7 hrum-norka.apk \
+            --title "Хрум-Норка v1.7 (Android APK)" \
+            --notes "Новое в v1.7: полный рефакторинг мультиплеера — единая машина состояний сети (DISCONNECTED → IN_LOBBY → MATCH_SYNCING → IN_GAME → RECONNECTING → ERROR) с понятными ошибками и кнопкой «Повторить», heartbeat /api/coop/ping каждые 3.5с, авто-реконнект с exponential backoff и sessionToken, монотонные seq-номера (защита от рассинхрона и старых пакетов), дельта-синхронизация зёрен, WifiLock + network_security_config + pause/resume на Android, исправлен краш отрисовки бафф-зёрен у гостя, добавлен отключаемый сетевой Debug HUD (долгий тап по версии v1.7 в меню)." \
+            || gh release upload v1.7 hrum-norka.apk --clobber
