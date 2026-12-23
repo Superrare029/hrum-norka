@@ -19,6 +19,7 @@ public class MainActivity extends Activity {
     private WebView webView;
     private LocalCoopServer localCoopServer;
     private WifiManager.MulticastLock multicastLock;
+    private WifiManager.WifiLock wifiLock;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -62,9 +63,17 @@ public class MainActivity extends Activity {
                 multicastLock = wifiManager.createMulticastLock("HrumCoopDiscovery");
                 multicastLock.setReferenceCounted(false);
                 multicastLock.acquire();
+
+                int lockMode = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
+                    ? WifiManager.WIFI_MODE_FULL_LOW_LATENCY
+                    : getLegacyHighPerfWifiMode();
+                wifiLock = wifiManager.createWifiLock(lockMode, "HrumCoopLowLatency");
+                wifiLock.setReferenceCounted(false);
+                wifiLock.acquire();
             }
         } catch (Exception ignored) {
             multicastLock = null;
+            wifiLock = null;
         }
 
         boolean serverStarted = false;
@@ -120,8 +129,24 @@ public class MainActivity extends Activity {
         }
     }
 
+    @SuppressWarnings("deprecation")
+    private static int getLegacyHighPerfWifiMode() {
+        return WifiManager.WIFI_MODE_FULL_HIGH_PERF;
+    }
+
+    private void notifyJsLifecycle(final String phase) {
+        if (webView == null || phase == null) return;
+        try {
+            final String js = "if(window.HRUM_COOP_LIFECYCLE){window.HRUM_COOP_LIFECYCLE('" + phase + "');}";
+            webView.evaluateJavascript(js, null);
+        } catch (Exception ignored) {
+            // Ignore if WebView is already detaching
+        }
+    }
+
     @Override
     protected void onPause() {
+        notifyJsLifecycle("pause");
         if (webView != null) {
             webView.onPause();
         }
@@ -135,10 +160,19 @@ public class MainActivity extends Activity {
             webView.onResume();
         }
         applyImmersiveMode();
+        notifyJsLifecycle("resume");
     }
 
     @Override
     protected void onDestroy() {
+        try {
+            if (wifiLock != null && wifiLock.isHeld()) {
+                wifiLock.release();
+            }
+            wifiLock = null;
+        } catch (Exception ignored) {
+            wifiLock = null;
+        }
         try {
             if (multicastLock != null && multicastLock.isHeld()) {
                 multicastLock.release();

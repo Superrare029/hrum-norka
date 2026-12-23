@@ -38,6 +38,9 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.ThreadFactory;
+import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
@@ -52,9 +55,11 @@ public class LocalCoopServer {
     private static final int MAX_BODY_BYTES = 4 * 1024 * 1024;
     private static final int SOCKET_TIMEOUT_MS = 15000;
     private static final int MAX_KEEPALIVE_REQUESTS = 500;
-    private static final long ROOM_TIMEOUT_MS = 30_000L;
-    private static final long GUEST_STALE_MS = 10_000L;
-    private static final long HOST_ALIVE_MS = 12_000L;
+    private static final long ROOM_TIMEOUT_MS = 20_000L;
+    private static final long GUEST_RECONNECTING_MS = 4_500L;
+    private static final long GUEST_STALE_MS = 9_000L;
+    private static final long HOST_ALIVE_MS = 9_500L;
+    private static final long EVENT_TTL_MS = 8_000L;
 
     private static final int MAX_PLAYERS = 4;
     private static final String[] GUEST_SLOTS = new String[]{"p2", "p3", "p4"};
@@ -68,7 +73,7 @@ public class LocalCoopServer {
     private static final Pattern IPV4_PATTERN = Pattern.compile("^(?:[0-9]{1,3}\\.){3}[0-9]{1,3}$");
     private static final String NTFY_BASE_V2 = "https://ntfy.sh/hrumnorka-p2p-v2-";
     private static final String NTFY_LAN_DIR_BASE = "https://ntfy.sh/hrumnorka-lan-v1-";
-    private static final String USER_AGENT = "HrumNorka/1.6";
+    private static final String USER_AGENT = "HrumNorka/1.7";
 
     private final AssetManager assetManager;
     private final int port;
@@ -84,22 +89,43 @@ public class LocalCoopServer {
     private Thread udpRecvThread;
     private Thread udpSendThread;
     private ExecutorService workerPool;
+    private ExecutorService dirExecutor;
     private boolean scanInProgress = false;
     private long lastScanEndMs = 0L;
+
+    private static final class RoomEvent {
+        final long seq;
+        final String type;
+        final String playerId;
+        final String name;
+        final long ts;
+
+        RoomEvent(long seq, String type, String playerId, String name, long ts) {
+            this.seq = seq;
+            this.type = type;
+            this.playerId = playerId;
+            this.name = name != null ? name : "";
+            this.ts = ts;
+        }
+    }
 
     private static final class GuestSlot {
         final String playerId;
         String name;
         String skinId;
         String clientId;
+        String sessionToken;
         String inputJson;
+        long lastInputSeq = 0L;
+        boolean reconnecting = false;
         long lastSeen;
 
-        GuestSlot(String playerId, String name, String skinId, String clientId, long now) {
+        GuestSlot(String playerId, String name, String skinId, String clientId, String sessionToken, long now) {
             this.playerId = playerId;
             this.name = name;
             this.skinId = skinId != null ? skinId : "";
             this.clientId = clientId != null ? clientId : "";
+            this.sessionToken = sessionToken != null ? sessionToken : "";
             this.inputJson = "null";
             this.lastSeen = now;
         }
@@ -108,18 +134,23 @@ public class LocalCoopServer {
     private static final class Room {
         final String code;
         String hostName;
+        String hostToken;
         final LinkedHashMap<String, GuestSlot> guests = new LinkedHashMap<>();
+        final List<RoomEvent> recentEvents = new ArrayList<>();
         boolean started = false;
         int wave = 1;
         int mapVersion = 0;
         String mapDataJson = null;
         String snapshotJson = "null";
+        long lastSnapshotSeq = 0L;
+        long nextEventSeq = 0L;
         long hostLastSeen;
         long lastDirPublishMs = 0L;
 
-        Room(String code, String hostName, long now) {
+        Room(String code, String hostName, String hostToken, long now) {
             this.code = code;
             this.hostName = hostName;
+            this.hostToken = hostToken != null ? hostToken : "";
             this.hostLastSeen = now;
         }
     }
@@ -182,10 +213,30 @@ public class LocalCoopServer {
         final CountDownLatch readyLatch = new CountDownLatch(1);
         final AtomicBoolean boundOk = new AtomicBoolean(false);
 
-        workerPool = Executors.newCachedThreadPool(r -> {
-            Thread t = new Thread(r, "HrumCoopWorker");
-            t.setDaemon(true);
-            return t;
+        ThreadFactory workerFactory = new ThreadFactory() {
+            @Override
+            public Thread newThread(Runnable r) {
+                Thread t = new Thread(r, "HrumCoopWorker");
+                t.setDaemon(true);
+                return t;
+            }
+        };
+        workerPool = new ThreadPoolExecutor(
+            8,
+            48,
+            30L,
+            TimeUnit.SECONDS,
+            new LinkedBlockingQueue<Runnable>(128),
+            workerFactory,
+            new ThreadPoolExecutor.CallerRunsPolicy()
+        );
+        dirExecutor = Executors.newSingleThreadExecutor(new ThreadFactory() {
+            @Override
+            public Thread newThread(Runnable r) {
+                Thread t = new Thread(r, "HrumCoopDirPub");
+                t.setDaemon(true);
+                return t;
+            }
         });
 
         acceptThread = new Thread(() -> {
@@ -247,6 +298,10 @@ public class LocalCoopServer {
             workerPool.shutdownNow();
             workerPool = null;
         }
+        if (dirExecutor != null) {
+            dirExecutor.shutdownNow();
+            dirExecutor = null;
+        }
         if (acceptThread != null) {
             acceptThread.interrupt();
             acceptThread = null;
@@ -255,16 +310,101 @@ public class LocalCoopServer {
         discoveredRooms.clear();
     }
 
-    // === 4-Player Guest Slot Helpers ===
+    // === 4-Player Guest Slot & Event Helpers ===
+
+    private String generateSessionToken() {
+        long a = Math.abs(rng.nextLong());
+        long b = System.nanoTime() ^ rng.nextLong();
+        return Long.toHexString(a) + Long.toHexString(Math.abs(b));
+    }
+
+    private static void pushRoomEvent(Room rm, String type, String playerId, String name, long now) {
+        if (rm == null || type == null) return;
+        rm.nextEventSeq++;
+        rm.recentEvents.add(new RoomEvent(rm.nextEventSeq, type, playerId != null ? playerId : "", name != null ? name : "", now));
+        while (rm.recentEvents.size() > 24) {
+            rm.recentEvents.remove(0);
+        }
+    }
+
+    private static void pruneRoomEvents(Room rm, long now) {
+        Iterator<RoomEvent> it = rm.recentEvents.iterator();
+        while (it.hasNext()) {
+            RoomEvent ev = it.next();
+            if ((now - ev.ts) > EVENT_TTL_MS) {
+                it.remove();
+            }
+        }
+    }
+
+    private static void appendEventsJson(StringBuilder sb, Room rm, long now) {
+        pruneRoomEvents(rm, now);
+        sb.append('[');
+        for (int i = 0; i < rm.recentEvents.size(); i++) {
+            RoomEvent ev = rm.recentEvents.get(i);
+            if (i > 0) sb.append(',');
+            sb.append("{\"seq\":").append(ev.seq)
+              .append(",\"type\":").append(jsonQuote(ev.type))
+              .append(",\"playerId\":").append(jsonQuote(ev.playerId))
+              .append(",\"name\":").append(jsonQuote(ev.name))
+              .append(",\"ts\":").append(ev.ts)
+              .append('}');
+        }
+        sb.append(']');
+    }
 
     private static void pruneStaleGuests(Room rm, long now) {
         Iterator<Map.Entry<String, GuestSlot>> it = rm.guests.entrySet().iterator();
         while (it.hasNext()) {
             GuestSlot slot = it.next().getValue();
-            if ((now - slot.lastSeen) > GUEST_STALE_MS) {
+            long age = now - slot.lastSeen;
+            if (age > GUEST_STALE_MS) {
                 it.remove();
+                pushRoomEvent(rm, "left", slot.playerId, slot.name, now);
+            } else if (age > GUEST_RECONNECTING_MS && !slot.reconnecting) {
+                slot.reconnecting = true;
+                pushRoomEvent(rm, "reconnecting", slot.playerId, slot.name, now);
             }
         }
+        pruneRoomEvents(rm, now);
+    }
+
+    private static GuestSlot findGuestSlot(Room rm, String sessionToken, String clientId, String playerId) {
+        if (sessionToken != null && !sessionToken.isEmpty()) {
+            for (GuestSlot candidate : rm.guests.values()) {
+                if (sessionToken.equals(candidate.sessionToken)) {
+                    return candidate;
+                }
+            }
+        }
+        if (clientId != null && !clientId.isEmpty()) {
+            for (GuestSlot candidate : rm.guests.values()) {
+                if (clientId.equals(candidate.clientId)) {
+                    return candidate;
+                }
+            }
+        }
+        if (playerId != null && !playerId.isEmpty()) {
+            GuestSlot byPid = rm.guests.get(playerId);
+            if (byPid != null) {
+                boolean tokOk = (byPid.sessionToken == null || byPid.sessionToken.isEmpty())
+                    || (sessionToken == null || sessionToken.isEmpty())
+                    || sessionToken.equals(byPid.sessionToken);
+                boolean cidOk = (byPid.clientId == null || byPid.clientId.isEmpty())
+                    || (clientId == null || clientId.isEmpty())
+                    || clientId.equals(byPid.clientId);
+                if (tokOk && cidOk) {
+                    if ((byPid.clientId == null || byPid.clientId.isEmpty()) && clientId != null && !clientId.isEmpty()) {
+                        byPid.clientId = clientId;
+                    }
+                    if ((byPid.sessionToken == null || byPid.sessionToken.isEmpty()) && sessionToken != null && !sessionToken.isEmpty()) {
+                        byPid.sessionToken = sessionToken;
+                    }
+                    return byPid;
+                }
+            }
+        }
+        return null;
     }
 
     private static boolean isValidGuestSlot(String playerId) {
@@ -484,39 +624,42 @@ public class LocalCoopServer {
         }
         final String payload = "HRUM_LAN|" + code + "|" + port + "|" + safeName + "|" + ipCsv.toString();
 
-        Thread pubThread = new Thread(() -> {
-            HttpURLConnection conn = null;
-            try {
-                URL url = new URL(NTFY_LAN_DIR_BASE + code);
-                conn = (HttpURLConnection) url.openConnection();
-                conn.setRequestMethod("POST");
-                conn.setConnectTimeout(2500);
-                conn.setReadTimeout(3000);
-                conn.setDoOutput(true);
-                conn.setUseCaches(false);
-                conn.setRequestProperty("Content-Type", "text/plain; charset=utf-8");
-                conn.setRequestProperty("User-Agent", USER_AGENT);
+        ExecutorService exec = dirExecutor;
+        if (exec == null || exec.isShutdown()) return;
+        exec.execute(new Runnable() {
+            @Override
+            public void run() {
+                HttpURLConnection conn = null;
+                try {
+                    URL url = new URL(NTFY_LAN_DIR_BASE + code);
+                    conn = (HttpURLConnection) url.openConnection();
+                    conn.setRequestMethod("POST");
+                    conn.setConnectTimeout(2500);
+                    conn.setReadTimeout(3000);
+                    conn.setDoOutput(true);
+                    conn.setUseCaches(false);
+                    conn.setRequestProperty("Content-Type", "text/plain; charset=utf-8");
+                    conn.setRequestProperty("User-Agent", USER_AGENT);
 
-                byte[] payloadBytes = payload.getBytes(StandardCharsets.UTF_8);
-                conn.setFixedLengthStreamingMode(payloadBytes.length);
-                try (OutputStream os = conn.getOutputStream()) {
-                    os.write(payloadBytes);
-                    os.flush();
-                }
+                    byte[] payloadBytes = payload.getBytes(StandardCharsets.UTF_8);
+                    conn.setFixedLengthStreamingMode(payloadBytes.length);
+                    try (OutputStream os = conn.getOutputStream()) {
+                        os.write(payloadBytes);
+                        os.flush();
+                    }
 
-                int status = conn.getResponseCode();
-                InputStream respStream = status >= 400 ? conn.getErrorStream() : conn.getInputStream();
-                if (respStream != null) {
-                    readStreamToString(respStream, 2048);
+                    int status = conn.getResponseCode();
+                    InputStream respStream = status >= 400 ? conn.getErrorStream() : conn.getInputStream();
+                    if (respStream != null) {
+                        readStreamToString(respStream, 2048);
+                    }
+                } catch (Exception ignored) {
+                    // Offline hotspot or blocked internet: silently ignore
+                } finally {
+                    if (conn != null) conn.disconnect();
                 }
-            } catch (Exception ignored) {
-                // Offline hotspot or blocked internet: silently ignore
-            } finally {
-                if (conn != null) conn.disconnect();
             }
-        }, "HrumCoopDirPub");
-        pubThread.setDaemon(true);
-        pubThread.start();
+        });
     }
 
     private DiscoveredRoom findFreshDiscoveredByCode(String code, long now) {
@@ -1364,12 +1507,16 @@ public class LocalCoopServer {
             String hostName = unquoteRaw(fields.get("hostName"), "Хост").trim();
             if (hostName.isEmpty()) hostName = "Хост";
             if (hostName.length() > 24) hostName = hostName.substring(0, 24);
+            String hostToken = unquoteRaw(fields.get("sessionToken"), "").trim();
+            if (hostToken.isEmpty()) {
+                hostToken = generateSessionToken();
+            }
 
             String code = null;
             Room createdRoom = null;
             for (int attempt = 0; attempt < 50; attempt++) {
                 String candidate = String.valueOf(1000 + rng.nextInt(9000));
-                Room fresh = new Room(candidate, hostName, now);
+                Room fresh = new Room(candidate, hostName, hostToken, now);
                 if (rooms.putIfAbsent(candidate, fresh) == null) {
                     code = candidate;
                     createdRoom = fresh;
@@ -1385,7 +1532,71 @@ public class LocalCoopServer {
                 publishRoomToDirectoryAsync(createdRoom);
             }
             String resp = "{\"ok\":true,\"code\":" + jsonQuote(code)
-                + ",\"role\":\"host\",\"playerId\":\"p1\",\"players\":1,\"maxPlayers\":" + MAX_PLAYERS + "}";
+                + ",\"role\":\"host\",\"playerId\":\"p1\",\"players\":1,\"maxPlayers\":" + MAX_PLAYERS
+                + ",\"sessionToken\":" + jsonQuote(hostToken)
+                + ",\"serverTime\":" + now + "}";
+            sendJson(out, 200, "OK", resp, keepAlive);
+            return;
+        }
+
+        // 2b. POST /api/coop/ping (lightweight heartbeat & RTT measurement)
+        if ("POST".equals(method) && "/api/coop/ping".equals(path)) {
+            Map<String, String> fields = extractTopLevelFields(body);
+            String code = unquoteRaw(fields.get("code"), "").trim();
+            String role = unquoteRaw(fields.get("role"), "").trim();
+            String playerId = unquoteRaw(fields.get("playerId"), "").trim();
+            String clientId = unquoteRaw(fields.get("clientId"), "").trim();
+            String sessionToken = unquoteRaw(fields.get("sessionToken"), "").trim();
+            long clientTime = parseLongSafe(fields.get("clientTime"), 0L);
+
+            Room rm = rooms.get(code);
+            if (rm == null) {
+                String resp = "{\"ok\":true,\"pong\":true,\"roomAlive\":false,\"hostAlive\":false,\"slotActive\":false"
+                    + ",\"error\":\"room_closed\",\"serverTime\":" + now + ",\"clientTime\":" + clientTime + "}";
+                sendJson(out, 200, "OK", resp, keepAlive);
+                return;
+            }
+
+            boolean hostAlive;
+            boolean slotActive = false;
+            boolean started;
+            int playersCount;
+            int mapVersion;
+            long snapshotSeq;
+
+            synchronized (rm) {
+                pruneStaleGuests(rm, now);
+                if ("host".equals(role)) {
+                    rm.hostLastSeen = now;
+                    slotActive = true;
+                } else {
+                    GuestSlot slot = findGuestSlot(rm, sessionToken, clientId, playerId);
+                    if (slot != null) {
+                        boolean wasRec = slot.reconnecting;
+                        slot.lastSeen = now;
+                        slot.reconnecting = false;
+                        slotActive = true;
+                        if (wasRec) {
+                            pushRoomEvent(rm, "reconnected", slot.playerId, slot.name, now);
+                        }
+                    }
+                }
+                hostAlive = (now - rm.hostLastSeen) <= HOST_ALIVE_MS;
+                started = rm.started;
+                playersCount = 1 + rm.guests.size();
+                mapVersion = rm.mapVersion;
+                snapshotSeq = rm.lastSnapshotSeq;
+            }
+
+            String resp = "{\"ok\":true,\"pong\":true,\"roomAlive\":true,\"hostAlive\":" + hostAlive
+                + ",\"slotActive\":" + slotActive
+                + ",\"started\":" + started
+                + ",\"playersCount\":" + playersCount
+                + ",\"maxPlayers\":" + MAX_PLAYERS
+                + ",\"mapVersion\":" + mapVersion
+                + ",\"snapshotSeq\":" + snapshotSeq
+                + ",\"serverTime\":" + now
+                + ",\"clientTime\":" + clientTime + "}";
             sendJson(out, 200, "OK", resp, keepAlive);
             return;
         }
@@ -1403,50 +1614,69 @@ public class LocalCoopServer {
             String rawGuestName = unquoteRaw(fields.get("guestName"), "");
             String skinId = unquoteRaw(fields.get("skinId"), "").trim();
             String clientId = unquoteRaw(fields.get("clientId"), "").trim();
+            String reqToken = unquoteRaw(fields.get("sessionToken"), "").trim();
+            String preferredPlayerId = unquoteRaw(fields.get("preferredPlayerId"), "").trim();
 
             String slotId = null;
             String hostName;
+            String assignedToken;
             int playersCount;
+            int mapVersion;
+            long snapshotSeq;
             boolean started;
+            boolean reconnected = false;
 
             synchronized (rm) {
                 pruneStaleGuests(rm, now);
-                GuestSlot existingSlot = null;
-                if (!clientId.isEmpty()) {
-                    for (GuestSlot candidate : rm.guests.values()) {
-                        if (clientId.equals(candidate.clientId)) {
-                            existingSlot = candidate;
-                            break;
-                        }
-                    }
-                }
+                GuestSlot existingSlot = findGuestSlot(rm, reqToken, clientId, "");
                 if (existingSlot != null) {
                     slotId = existingSlot.playerId;
+                    boolean wasRec = existingSlot.reconnecting;
+                    existingSlot.reconnecting = false;
                     existingSlot.lastSeen = now;
                     existingSlot.name = normalizeGuestName(rawGuestName, slotId);
                     if (!skinId.isEmpty()) {
                         existingSlot.skinId = skinId;
                     }
+                    if (!clientId.isEmpty() && (existingSlot.clientId == null || existingSlot.clientId.isEmpty())) {
+                        existingSlot.clientId = clientId;
+                    }
+                    if (existingSlot.sessionToken == null || existingSlot.sessionToken.isEmpty()) {
+                        existingSlot.sessionToken = reqToken.isEmpty() ? generateSessionToken() : reqToken;
+                    }
+                    assignedToken = existingSlot.sessionToken;
                     if (existingSlot.inputJson == null) {
                         existingSlot.inputJson = "null";
                     }
+                    if (wasRec) {
+                        reconnected = true;
+                        pushRoomEvent(rm, "reconnected", slotId, existingSlot.name, now);
+                    }
                 } else {
-                    for (String candidateSlot : GUEST_SLOTS) {
-                        if (!rm.guests.containsKey(candidateSlot)) {
-                            slotId = candidateSlot;
-                            break;
+                    if (isValidGuestSlot(preferredPlayerId) && !rm.guests.containsKey(preferredPlayerId)) {
+                        slotId = preferredPlayerId;
+                    } else {
+                        for (String candidateSlot : GUEST_SLOTS) {
+                            if (!rm.guests.containsKey(candidateSlot)) {
+                                slotId = candidateSlot;
+                                break;
+                            }
                         }
                     }
                     if (slotId == null) {
                         sendJson(out, 409, "Conflict", "{\"ok\":false,\"error\":\"Комната уже заполнена (4/4)\"}", keepAlive);
                         return;
                     }
+                    assignedToken = reqToken.isEmpty() ? generateSessionToken() : reqToken;
                     String finalName = normalizeGuestName(rawGuestName, slotId);
-                    rm.guests.put(slotId, new GuestSlot(slotId, finalName, skinId, clientId, now));
+                    rm.guests.put(slotId, new GuestSlot(slotId, finalName, skinId, clientId, assignedToken, now));
+                    pushRoomEvent(rm, "joined", slotId, finalName, now);
                 }
                 hostName = rm.hostName;
                 playersCount = 1 + rm.guests.size();
                 started = rm.started;
+                mapVersion = rm.mapVersion;
+                snapshotSeq = rm.lastSnapshotSeq;
             }
 
             String resp = "{\"ok\":true,\"code\":" + jsonQuote(code)
@@ -1454,12 +1684,17 @@ public class LocalCoopServer {
                 + ",\"hostName\":" + jsonQuote(hostName)
                 + ",\"players\":" + playersCount
                 + ",\"maxPlayers\":" + MAX_PLAYERS
-                + ",\"started\":" + started + "}";
+                + ",\"started\":" + started
+                + ",\"sessionToken\":" + jsonQuote(assignedToken)
+                + ",\"mapVersion\":" + mapVersion
+                + ",\"snapshotSeq\":" + snapshotSeq
+                + ",\"reconnected\":" + reconnected
+                + ",\"serverTime\":" + now + "}";
             sendJson(out, 200, "OK", resp, keepAlive);
             return;
         }
 
-        // 4. POST /api/coop/host-sync (single-pass JSON parse + multi-guest response)
+        // 4. POST /api/coop/host-sync (single-pass JSON parse + seq validation + multi-guest response)
         if ("POST".equals(method) && "/api/coop/host-sync".equals(path)) {
             Map<String, String> fields = extractTopLevelFields(body);
             String code = unquoteRaw(fields.get("code"), "").trim();
@@ -1474,24 +1709,32 @@ public class LocalCoopServer {
             String mapVersionRaw = fields.get("mapVersion");
             String mapDataRaw = fields.get("mapData");
             String snapshotRaw = fields.get("snapshot");
+            long seq = parseLongSafe(fields.get("seq"), 0L);
 
-            StringBuilder resp = new StringBuilder(512);
+            StringBuilder resp = new StringBuilder(640);
             synchronized (rm) {
                 rm.hostLastSeen = now;
-                if (startedRaw != null) {
-                    rm.started = "true".equals(startedRaw);
-                }
-                if (waveRaw != null) {
-                    rm.wave = parseIntSafe(waveRaw, rm.wave);
-                }
-                if (mapDataRaw != null && !"null".equals(mapDataRaw)) {
-                    rm.mapDataJson = mapDataRaw;
-                    if (mapVersionRaw != null) {
-                        rm.mapVersion = parseIntSafe(mapVersionRaw, rm.mapVersion);
+                boolean droppedStale = (seq > 0L && seq < rm.lastSnapshotSeq);
+                if (!droppedStale) {
+                    if (seq > rm.lastSnapshotSeq) {
+                        rm.lastSnapshotSeq = seq;
                     }
-                }
-                if (snapshotRaw != null && !"null".equals(snapshotRaw)) {
-                    rm.snapshotJson = snapshotRaw;
+                    if (startedRaw != null) {
+                        rm.started = "true".equals(startedRaw);
+                    }
+                    if (waveRaw != null) {
+                        rm.wave = parseIntSafe(waveRaw, rm.wave);
+                    }
+                    if (mapDataRaw != null && !"null".equals(mapDataRaw)) {
+                        int incomingMapVer = mapVersionRaw != null ? parseIntSafe(mapVersionRaw, rm.mapVersion) : rm.mapVersion;
+                        if (rm.mapDataJson == null || incomingMapVer >= rm.mapVersion) {
+                            rm.mapDataJson = mapDataRaw;
+                            rm.mapVersion = incomingMapVer;
+                        }
+                    }
+                    if (snapshotRaw != null && !"null".equals(snapshotRaw)) {
+                        rm.snapshotJson = snapshotRaw;
+                    }
                 }
 
                 pruneStaleGuests(rm, now);
@@ -1503,6 +1746,9 @@ public class LocalCoopServer {
 
                 resp.append("{\"ok\":true,\"playersCount\":").append(playersCount)
                     .append(",\"maxPlayers\":").append(MAX_PLAYERS)
+                    .append(",\"snapshotSeq\":").append(rm.lastSnapshotSeq)
+                    .append(",\"serverTime\":").append(now)
+                    .append(",\"droppedStale\":").append(droppedStale)
                     .append(",\"guests\":[");
 
                 boolean first = true;
@@ -1520,11 +1766,14 @@ public class LocalCoopServer {
                     resp.append("{\"playerId\":").append(jsonQuote(slot.playerId))
                         .append(",\"name\":").append(jsonQuote(slot.name))
                         .append(",\"skinId\":").append(jsonQuote(slot.skinId))
+                        .append(",\"reconnecting\":").append(slot.reconnecting)
                         .append(",\"input\":").append(inputJson)
                         .append('}');
                 }
 
-                resp.append("],\"guestConnected\":").append(guestConnected)
+                resp.append("],\"events\":");
+                appendEventsJson(resp, rm, now);
+                resp.append(",\"guestConnected\":").append(guestConnected)
                     .append(",\"guestName\":").append(jsonQuote(firstGuestName))
                     .append(",\"guestInput\":").append(firstGuestInput)
                     .append('}');
@@ -1534,13 +1783,13 @@ public class LocalCoopServer {
             return;
         }
 
-        // 5. POST /api/coop/guest-sync (single-pass JSON parse + slot restoration)
+        // 5. POST /api/coop/guest-sync (single-pass JSON parse + seq ordering + slot verification)
         if ("POST".equals(method) && "/api/coop/guest-sync".equals(path)) {
             Map<String, String> fields = extractTopLevelFields(body);
             String code = unquoteRaw(fields.get("code"), "").trim();
             Room rm = rooms.get(code);
             if (rm == null) {
-                sendJson(out, 200, "OK", "{\"ok\":true,\"hostAlive\":false,\"error\":\"room_closed\"}", keepAlive);
+                sendJson(out, 200, "OK", "{\"ok\":true,\"hostAlive\":false,\"error\":\"room_closed\",\"serverTime\":" + now + "}", keepAlive);
                 return;
             }
 
@@ -1551,46 +1800,51 @@ public class LocalCoopServer {
             String rawGuestName = unquoteRaw(fields.get("guestName"), "");
             String skinId = unquoteRaw(fields.get("skinId"), "").trim();
             String clientId = unquoteRaw(fields.get("clientId"), "").trim();
+            String sessionToken = unquoteRaw(fields.get("sessionToken"), "").trim();
             String inputRaw = fields.get("input");
+            long seq = parseLongSafe(fields.get("seq"), 0L);
             int lastMapVersion = parseIntSafe(fields.get("lastMapVersion"), -1);
+            boolean forceFullMap = "true".equals(fields.get("forceFullMap"));
 
             boolean hostAlive;
             boolean started;
+            boolean slotLost = false;
+            boolean droppedStale = false;
             int mapVersion;
+            long snapshotSeq;
             int playersCount;
             String sendMapData = null;
             String snapshotJson;
+            String eventsJson;
 
             synchronized (rm) {
                 pruneStaleGuests(rm, now);
-                GuestSlot slot = null;
-                if (!clientId.isEmpty()) {
-                    for (GuestSlot candidate : rm.guests.values()) {
-                        if (clientId.equals(candidate.clientId)) {
-                            slot = candidate;
-                            playerId = candidate.playerId;
-                            break;
-                        }
-                    }
-                }
-                if (slot == null) {
-                    GuestSlot byPid = rm.guests.get(playerId);
-                    if (byPid != null) {
-                        if (byPid.clientId == null || byPid.clientId.isEmpty()) {
-                            if (!clientId.isEmpty()) {
-                                byPid.clientId = clientId;
-                            }
-                            slot = byPid;
-                        } else if (clientId.isEmpty() || clientId.equals(byPid.clientId)) {
-                            slot = byPid;
-                        }
-                    } else if (rm.guests.size() < (MAX_PLAYERS - 1)) {
-                        slot = new GuestSlot(playerId, normalizeGuestName(rawGuestName, playerId), skinId, clientId, now);
-                        rm.guests.put(playerId, slot);
-                    }
-                }
+                GuestSlot slot = findGuestSlot(rm, sessionToken, clientId, playerId);
                 if (slot != null) {
+                    playerId = slot.playerId;
+                } else if (!rm.guests.containsKey(playerId) && rm.guests.size() < (MAX_PLAYERS - 1)) {
+                    String tok = sessionToken.isEmpty() ? generateSessionToken() : sessionToken;
+                    slot = new GuestSlot(playerId, normalizeGuestName(rawGuestName, playerId), skinId, clientId, tok, now);
+                    rm.guests.put(playerId, slot);
+                }
+
+                hostAlive = (now - rm.hostLastSeen) <= HOST_ALIVE_MS;
+
+                if (slot == null) {
+                    slotLost = true;
+                    started = rm.started;
+                    mapVersion = rm.mapVersion;
+                    snapshotSeq = rm.lastSnapshotSeq;
+                    playersCount = 1 + rm.guests.size();
+                    snapshotJson = "null";
+                    eventsJson = "[]";
+                } else {
+                    boolean wasRec = slot.reconnecting;
                     slot.lastSeen = now;
+                    slot.reconnecting = false;
+                    if (wasRec) {
+                        pushRoomEvent(rm, "reconnected", slot.playerId, slot.name, now);
+                    }
                     if (rawGuestName != null && !rawGuestName.trim().isEmpty()
                             && !"Гость".equalsIgnoreCase(rawGuestName.trim())
                             && !"Друг".equalsIgnoreCase(rawGuestName.trim())) {
@@ -1601,27 +1855,48 @@ public class LocalCoopServer {
                         slot.skinId = skinId;
                     }
                     if (inputRaw != null) {
-                        slot.inputJson = inputRaw;
+                        if (seq > 0L && seq < slot.lastInputSeq) {
+                            droppedStale = true;
+                        } else {
+                            if (seq > slot.lastInputSeq) {
+                                slot.lastInputSeq = seq;
+                            }
+                            slot.inputJson = inputRaw;
+                        }
                     }
-                }
 
-                hostAlive = (now - rm.hostLastSeen) <= HOST_ALIVE_MS;
-                started = rm.started;
-                mapVersion = rm.mapVersion;
-                playersCount = 1 + rm.guests.size();
-                if (rm.mapDataJson != null && rm.mapVersion != lastMapVersion) {
-                    sendMapData = rm.mapDataJson;
+                    started = rm.started;
+                    mapVersion = rm.mapVersion;
+                    snapshotSeq = rm.lastSnapshotSeq;
+                    playersCount = 1 + rm.guests.size();
+                    if (rm.mapDataJson != null && (forceFullMap || lastMapVersion < 0 || rm.mapVersion != lastMapVersion)) {
+                        sendMapData = rm.mapDataJson;
+                    }
+                    snapshotJson = rm.snapshotJson != null ? rm.snapshotJson : "null";
+                    StringBuilder evSb = new StringBuilder(128);
+                    appendEventsJson(evSb, rm, now);
+                    eventsJson = evSb.toString();
                 }
-                snapshotJson = rm.snapshotJson != null ? rm.snapshotJson : "null";
             }
 
-            StringBuilder sb = new StringBuilder(snapshotJson.length() + (sendMapData != null ? sendMapData.length() : 0) + 192);
+            if (slotLost) {
+                String resp = "{\"ok\":false,\"slotLost\":true,\"hostAlive\":" + hostAlive
+                    + ",\"error\":\"slot_lost\",\"serverTime\":" + now + "}";
+                sendJson(out, 200, "OK", resp, keepAlive);
+                return;
+            }
+
+            StringBuilder sb = new StringBuilder(snapshotJson.length() + (sendMapData != null ? sendMapData.length() : 0) + eventsJson.length() + 256);
             sb.append("{\"ok\":true,\"hostAlive\":").append(hostAlive)
               .append(",\"started\":").append(started)
               .append(",\"mapVersion\":").append(mapVersion)
+              .append(",\"snapshotSeq\":").append(snapshotSeq)
+              .append(",\"serverTime\":").append(now)
+              .append(",\"droppedStale\":").append(droppedStale)
               .append(",\"playerId\":").append(jsonQuote(playerId))
               .append(",\"playersCount\":").append(playersCount)
-              .append(",\"maxPlayers\":").append(MAX_PLAYERS);
+              .append(",\"maxPlayers\":").append(MAX_PLAYERS)
+              .append(",\"events\":").append(eventsJson);
             if (sendMapData != null) {
                 sb.append(",\"mapData\":").append(sendMapData);
             }
@@ -1637,6 +1912,7 @@ public class LocalCoopServer {
             String role = unquoteRaw(fields.get("role"), "").trim();
             String playerId = unquoteRaw(fields.get("playerId"), "").trim();
             String clientId = unquoteRaw(fields.get("clientId"), "").trim();
+            String sessionToken = unquoteRaw(fields.get("sessionToken"), "").trim();
             Room rm = rooms.get(code);
             if (rm != null) {
                 if ("host".equals(role)) {
@@ -1649,22 +1925,30 @@ public class LocalCoopServer {
                                     && (target.clientId == null || target.clientId.isEmpty()
                                         || clientId.isEmpty() || clientId.equals(target.clientId))) {
                                 rm.guests.remove(playerId);
+                                pushRoomEvent(rm, "left", target.playerId, target.name, now);
                             }
                         }
-                        if (!clientId.isEmpty()) {
+                        if (!sessionToken.isEmpty() || !clientId.isEmpty()) {
                             Iterator<Map.Entry<String, GuestSlot>> it = rm.guests.entrySet().iterator();
                             while (it.hasNext()) {
                                 Map.Entry<String, GuestSlot> entry = it.next();
                                 GuestSlot s = entry.getValue();
-                                if (s != null && clientId.equals(s.clientId)) {
+                                if (s != null && (
+                                        (!sessionToken.isEmpty() && sessionToken.equals(s.sessionToken))
+                                        || (!clientId.isEmpty() && clientId.equals(s.clientId))
+                                )) {
                                     it.remove();
+                                    pushRoomEvent(rm, "left", s.playerId, s.name, now);
                                 }
                             }
                         } else if (playerId.isEmpty() && !rm.guests.isEmpty()) {
-                            Iterator<String> it = rm.guests.keySet().iterator();
+                            Iterator<Map.Entry<String, GuestSlot>> it = rm.guests.entrySet().iterator();
                             if (it.hasNext()) {
-                                it.next();
+                                GuestSlot removed = it.next().getValue();
                                 it.remove();
+                                if (removed != null) {
+                                    pushRoomEvent(rm, "left", removed.playerId, removed.name, now);
+                                }
                             }
                         }
                     }
@@ -1997,6 +2281,15 @@ public class LocalCoopServer {
         if (raw == null || raw.isEmpty()) return defVal;
         try {
             return (int) Math.round(Double.parseDouble(raw));
+        } catch (NumberFormatException ignored) {
+            return defVal;
+        }
+    }
+
+    private static long parseLongSafe(String raw, long defVal) {
+        if (raw == null || raw.isEmpty()) return defVal;
+        try {
+            return Math.round(Double.parseDouble(raw));
         } catch (NumberFormatException ignored) {
             return defVal;
         }
