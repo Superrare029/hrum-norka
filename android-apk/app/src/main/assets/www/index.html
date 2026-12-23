@@ -2919,6 +2919,201 @@ body.touch-active .hud-editor-panel {
   }
 }
 
+/* ==================== NETWORK STATUS, RETRY & DEBUG OVERLAY ==================== */
+
+.version-badge {
+  opacity: 0.78;
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.version-badge.dbg-on {
+  border-color: #38bdf8;
+  color: #bae6fd;
+  opacity: 1;
+}
+
+.coop-lobby-msg-wrap {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 8px;
+}
+
+.coop-lobby-msg-wrap .coop-lobby-msg {
+  margin-top: 0;
+  flex: 1 1 auto;
+}
+
+.net-status-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 88;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding-top: max(18px, env(safe-area-inset-top));
+  pointer-events: none;
+}
+
+.net-status-overlay.mode-error {
+  align-items: center;
+  padding-top: 0;
+  background: rgba(10, 6, 4, 0.72);
+  pointer-events: auto;
+}
+
+.net-status-card {
+  width: min(410px, calc(100vw - 24px));
+  padding: 12px 16px;
+  text-align: center;
+  background: rgba(26, 16, 10, 0.96);
+  border: 3px solid #f59e0b;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.65);
+  pointer-events: auto;
+}
+
+.net-status-overlay.mode-error .net-status-card {
+  border-color: #ef4444;
+}
+
+.net-status-title {
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: #fde68a;
+  margin-bottom: 4px;
+}
+
+.net-status-overlay.mode-error .net-status-title {
+  color: #fca5a5;
+}
+
+.net-status-text {
+  font-size: 12.5px;
+  line-height: 1.4;
+  color: var(--text-soft);
+  margin-bottom: 10px;
+}
+
+.net-status-actions {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+
+.net-debug-overlay {
+  position: fixed;
+  top: max(6px, env(safe-area-inset-top));
+  right: max(6px, env(safe-area-inset-right));
+  z-index: 96;
+  width: min(244px, calc(100vw - 12px));
+  padding: 6px 8px;
+  background: rgba(10, 7, 5, 0.88);
+  border: 2px solid #4e3423;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.6);
+  font-family: Consolas, 'Courier New', monospace;
+  font-size: 10.5px;
+  line-height: 1.35;
+  color: #e7dcc8;
+  user-select: none;
+  pointer-events: auto;
+}
+
+.net-dbg-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-bottom: 4px;
+  padding-bottom: 3px;
+  border-bottom: 1px solid #3c291b;
+}
+
+.net-dbg-title {
+  font-weight: 700;
+  color: #facc15;
+  letter-spacing: 0.05em;
+}
+
+.net-dbg-state {
+  padding: 1px 5px;
+  border-radius: 2px;
+  font-weight: 700;
+  font-size: 9.5px;
+  letter-spacing: 0.04em;
+  background: #2b211a;
+  color: #cbd5e1;
+}
+
+.net-dbg-state.state-in_game {
+  background: #14532d;
+  color: #86efac;
+}
+
+.net-dbg-state.state-in_lobby,
+.net-dbg-state.state-match_syncing,
+.net-dbg-state.state-connecting {
+  background: #1e3a5f;
+  color: #7dd3fc;
+}
+
+.net-dbg-state.state-reconnecting {
+  background: #713f12;
+  color: #fde047;
+}
+
+.net-dbg-state.state-error {
+  background: #7f1d1d;
+  color: #fca5a5;
+}
+
+.net-dbg-close {
+  background: transparent;
+  border: 1px solid #5c3d28;
+  color: #e7dcc8;
+  font-size: 11px;
+  line-height: 1;
+  width: 18px;
+  height: 18px;
+  cursor: pointer;
+  padding: 0;
+}
+
+.net-dbg-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 6px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.net-dbg-row span {
+  color: #a89882;
+  flex-shrink: 0;
+}
+
+.net-dbg-row strong {
+  color: #f8efe0;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.net-dbg-err-row strong {
+  color: #fca5a5;
+  white-space: normal;
+  word-break: break-word;
+  text-align: right;
+  font-size: 9.5px;
+}
+
 </style>
   </head>
   <body>
@@ -3394,7 +3589,12 @@ body.touch-active .hud-editor-panel {
             </div>
           </div>
 
-          <div id="coop-lobby-msg" class="coop-lobby-msg hidden"></div>
+          <div id="coop-lobby-msg-wrap" class="coop-lobby-msg-wrap hidden">
+            <div id="coop-lobby-msg" class="coop-lobby-msg"></div>
+            <button id="btn-coop-retry" class="secondary-btn small-btn hidden" type="button">
+              Повторить
+            </button>
+          </div>
 
           <div class="coop-footer">
             <button id="btn-coop-back" class="secondary-btn" type="button">
@@ -3495,6 +3695,14 @@ body.touch-active .hud-editor-panel {
             </button>
             <button id="btn-toggle-touch" class="touch-toggle-btn" type="button">
               Сенсор: авто
+            </button>
+            <button
+              id="app-version-badge"
+              class="touch-toggle-btn version-badge"
+              type="button"
+              title="Удерживай 0.6с для сетевого Debug HUD"
+            >
+              v1.7
             </button>
           </div>
         </div>
@@ -3651,6 +3859,34 @@ body.touch-active .hud-editor-panel {
           <p class="end-hint">Или нажми <kbd>Enter</kbd></p>
         </div>
       </section>
+      <!-- Оверлей статуса сети (RECONNECTING / ERROR во время матча) -->
+      <div id="net-status-overlay" class="net-status-overlay hidden" role="alert" aria-live="assertive">
+        <div class="px-panel net-status-card">
+          <div id="net-status-title" class="net-status-title">ПЕРЕПОДКЛЮЧЕНИЕ...</div>
+          <div id="net-status-text" class="net-status-text">Восстанавливаем связь с комнатой...</div>
+          <div class="net-status-actions">
+            <button id="btn-net-retry" class="primary-btn small-btn hidden" type="button">
+              ПОВТОРИТЬ
+            </button>
+            <button id="btn-net-menu" class="secondary-btn small-btn" type="button">
+              В МЕНЮ
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Встроенный отключаемый сетевой Debug HUD (долгий тап по версии или ?netdebug=1) -->
+      <aside id="net-debug-overlay" class="net-debug-overlay hidden" aria-label="Сетевой Debug HUD">
+        <div class="net-dbg-head">
+          <span class="net-dbg-title">NET DEBUG</span>
+          <span id="dbg-net-state" class="net-dbg-state state-disconnected">DISCONNECTED</span>
+          <button id="btn-dbg-close" class="net-dbg-close" type="button" aria-label="Скрыть Debug HUD">×</button>
+        </div>
+        <div class="net-dbg-row"><span>PING:</span><strong id="dbg-net-ping">-- ms</strong></div>
+        <div class="net-dbg-row"><span>ROOM:</span><strong id="dbg-net-room">—</strong></div>
+        <div class="net-dbg-row"><span>RATE:</span><strong id="dbg-net-rate">TX 0/s • RX 0/s</strong></div>
+        <div class="net-dbg-row net-dbg-err-row"><span>ERR:</span><strong id="dbg-net-err">нет</strong></div>
+      </aside>
     </div>
 
     <script>/* js\levels.js */
@@ -12931,6 +13167,7 @@ body.touch-active .hud-editor-panel {
 
   let nextEntityId = 1;
   let coopMapSeq = 0;
+  let coopSfxSeq = 0;
   const pendingCameraSnap = new WeakSet();
 
   let activeDebugState = null;
@@ -13072,7 +13309,12 @@ body.touch-active .hud-editor-panel {
       playersCount: 1,
       maxPlayers: 4,
       mapVersion: 0,
+      lastSnapSeq: 0,
+      lastPlayedSfxId: 0,
+      forceMapRefresh: false,
+      lastGuestActionSeq: {},
       sfxQueue: [],
+      sfxLog: [],
     };
   }
 
@@ -13148,9 +13390,15 @@ body.touch-active .hud-editor-panel {
 
   function pushCoopSfx(state, name) {
     if (!state.coop?.enabled || state.coop.role !== 'host') return;
+    const cleanName = String(name);
     if (!Array.isArray(state.coop.sfxQueue)) state.coop.sfxQueue = [];
     if (state.coop.sfxQueue.length < 12) {
-      state.coop.sfxQueue.push(String(name));
+      state.coop.sfxQueue.push(cleanName);
+    }
+    if (!Array.isArray(state.coop.sfxLog)) state.coop.sfxLog = [];
+    state.coop.sfxLog.push({ id: ++coopSfxSeq, name: cleanName, t: state.time || 0 });
+    if (state.coop.sfxLog.length > 16) {
+      state.coop.sfxLog.splice(0, state.coop.sfxLog.length - 16);
     }
   }
 
@@ -14076,7 +14324,12 @@ body.touch-active .hud-editor-panel {
       playersCount: 1 + guestsList.length,
       maxPlayers: 4,
       mapVersion: ++coopMapSeq,
+      lastSnapSeq: 0,
+      lastPlayedSfxId: 0,
+      forceMapRefresh: false,
+      lastGuestActionSeq: {},
       sfxQueue: [],
+      sfxLog: [],
     };
 
     for (let i = 0; i < guestsList.length; i++) {
@@ -14128,7 +14381,12 @@ body.touch-active .hud-editor-panel {
       playersCount: 2,
       maxPlayers: 4,
       mapVersion: 0,
+      lastSnapSeq: 0,
+      lastPlayedSfxId: 0,
+      forceMapRefresh: false,
+      lastGuestActionSeq: {},
       sfxQueue: [],
+      sfxLog: [],
     };
     state.boss = null;
     state.mole = null;
@@ -14376,12 +14634,29 @@ body.touch-active .hud-editor-panel {
     if (!state || !payload) return;
     const snap = payload.snapshot || payload;
 
+    // Monotonic sequence guard: drop stale/out-of-order snapshots
+    const incomingSeq =
+      typeof snap.seq === 'number' && snap.seq > 0
+        ? snap.seq
+        : typeof payload.snapshotSeq === 'number' && payload.snapshotSeq > 0
+          ? payload.snapshotSeq
+          : 0;
+    const hasMapPayload = Boolean(payload.mapData || snap.mapData);
+    if (incomingSeq > 0 && state.coop && !hasMapPayload && incomingSeq < (state.coop.lastSnapSeq || 0)) {
+      return;
+    }
+    if (incomingSeq > 0 && state.coop && incomingSeq > (state.coop.lastSnapSeq || 0)) {
+      state.coop.lastSnapSeq = incomingSeq;
+    }
+
     // Rebuild map if mapData is included
-    if (payload.mapData || snap.mapData) {
+    if (hasMapPayload) {
       const md = payload.mapData || snap.mapData;
       const incomingVersion =
         payload.mapVersion ?? snap.mapVersion ?? (state.coop?.mapVersion || 0) + 1;
-      if (!state.map || incomingVersion !== state.coop?.mapVersion || md.tiles) {
+      const curVersion = state.coop?.mapVersion || 0;
+      const forceMap = Boolean(state.coop?.forceMapRefresh);
+      if (!state.map || forceMap || incomingVersion > curVersion || (incomingVersion !== curVersion && md.tiles)) {
         const w = md.width;
         const h = md.height;
         const explored = Array.from({ length: h }, () => Array(w).fill(true));
@@ -14398,6 +14673,7 @@ body.touch-active .hud-editor-panel {
         };
         if (state.coop) {
           state.coop.mapVersion = incomingVersion;
+          state.coop.forceMapRefresh = false;
         }
         pendingCameraSnap.add(state);
       }
@@ -14588,10 +14864,23 @@ body.touch-active .hud-editor-panel {
     if (typeof snap.bannerSubtext === 'string') state.bannerSubtext = snap.bannerSubtext;
     if (typeof snap.bannerTimer === 'number') state.bannerTimer = snap.bannerTimer;
 
-    const sfxList = snap.sfxQueue || payload.sfxQueue;
-    if (Array.isArray(sfxList) && sfx) {
-      for (const name of sfxList) {
-        playCoopSfxName(sfx, name);
+    if (Array.isArray(snap.sfxLog) && snap.sfxLog.length > 0 && sfx) {
+      let lastId = state.coop?.lastPlayedSfxId || 0;
+      for (const ev of snap.sfxLog) {
+        if (!ev || typeof ev.id !== 'number') continue;
+        if (ev.id <= lastId) continue;
+        lastId = ev.id;
+        playCoopSfxName(sfx, ev.name);
+      }
+      if (state.coop) {
+        state.coop.lastPlayedSfxId = lastId;
+      }
+    } else {
+      const sfxList = snap.sfxQueue || payload.sfxQueue;
+      if (Array.isArray(sfxList) && sfx) {
+        for (const name of sfxList) {
+          playCoopSfxName(sfx, name);
+        }
       }
     }
   }
@@ -16543,6 +16832,9 @@ body.touch-active .hud-editor-panel {
   function updateHamster(state, input, dt, sfx) {
     updateSingleHamster(state, state.hamster, input, dt, sfx, false);
     if (state.coop?.enabled && state.coop.role === 'host') {
+      if (!state.coop.lastGuestActionSeq || typeof state.coop.lastGuestActionSeq !== 'object') {
+        state.coop.lastGuestActionSeq = {};
+      }
       const coopList = Array.isArray(state.coopHamsters)
         ? state.coopHamsters
         : state.partnerHamster
@@ -16551,14 +16843,48 @@ body.touch-active .hud-editor-panel {
       for (const guestHamster of coopList) {
         if (!guestHamster) continue;
         const pid = guestHamster.playerId || 'p2';
-        const guestInput =
+        const rawInput =
           state.coop.guestInputs?.[pid] ||
           (pid === 'p2' ? state.coop.guestInput : null) ||
           EMPTY_INPUT;
-        if (isValidSkinId(guestInput.skinId)) {
-          guestHamster.skinId = guestInput.skinId;
+        if (isValidSkinId(rawInput.skinId)) {
+          guestHamster.skinId = rawInput.skinId;
         }
-        updateSingleHamster(state, guestHamster, guestInput, dt, sfx, true);
+
+        // Reliable monotonic action sequence detection (recovers actions lost on 10% packet drop)
+        let effInput = rawInput;
+        if (rawInput && rawInput !== EMPTY_INPUT) {
+          const prevSeq = state.coop.lastGuestActionSeq[pid] || { attack: 0, shoot: 0, dash: 0 };
+          let triggerAttack = Boolean(rawInput.attack);
+          let triggerShoot = Boolean(rawInput.shoot);
+          let triggerDash = Boolean(rawInput.dash);
+          if (typeof rawInput.attackSeq === 'number' && rawInput.attackSeq > prevSeq.attack) {
+            prevSeq.attack = rawInput.attackSeq;
+            triggerAttack = true;
+          }
+          if (typeof rawInput.shootSeq === 'number' && rawInput.shootSeq > prevSeq.shoot) {
+            prevSeq.shoot = rawInput.shootSeq;
+            triggerShoot = true;
+          }
+          if (typeof rawInput.dashSeq === 'number' && rawInput.dashSeq > prevSeq.dash) {
+            prevSeq.dash = rawInput.dashSeq;
+            triggerDash = true;
+          }
+          state.coop.lastGuestActionSeq[pid] = prevSeq;
+          if (
+            triggerAttack !== Boolean(rawInput.attack) ||
+            triggerShoot !== Boolean(rawInput.shoot) ||
+            triggerDash !== Boolean(rawInput.dash)
+          ) {
+            effInput = {
+              ...rawInput,
+              attack: triggerAttack,
+              shoot: triggerShoot,
+              dash: triggerDash,
+            };
+          }
+        }
+        updateSingleHamster(state, guestHamster, effInput, dt, sfx, true);
       }
     }
   }
@@ -17606,7 +17932,14 @@ body.touch-active .hud-editor-panel {
             1.0,
             1.2
           );
+          const leftLabel = (h.name || DEFAULT_PLAYER_NAME_BY_SLOT[h.playerId] || 'ИГРОК').toUpperCase();
+          state.bannerText = `${leftLabel} ВЫШЕЛ ИЗ ИГРЫ`;
+          state.bannerSubtext = 'Слот освобождён';
+          state.bannerTimer = 2.4;
           delete state.coop.guestInputs[h.playerId];
+          if (state.coop.lastGuestActionSeq) {
+            delete state.coop.lastGuestActionSeq[h.playerId];
+          }
           if (h.playerId === 'p2') {
             state.coop.guestInput = null;
           }
@@ -17652,6 +17985,30 @@ body.touch-active .hud-editor-panel {
     state.coop.playersCount = 1 + state.coopHamsters.length;
     state.coop.partnerConnected = state.coopHamsters.length > 0;
     state.coop.partnerName = state.coopHamsters[0]?.name || '';
+  }
+
+  function handleCoopEvents(state, events, sfx) {
+    if (!state || !Array.isArray(events) || events.length === 0) return;
+    if (state.screen !== 'playing') return;
+    for (let i = 0; i < events.length; i++) {
+      const ev = events[i];
+      if (!ev || !ev.type) continue;
+      const label = (ev.name || DEFAULT_PLAYER_NAME_BY_SLOT[ev.playerId] || 'ИГРОК').toUpperCase();
+      if (ev.type === 'reconnecting') {
+        state.bannerText = `${label} ПЕРЕПОДКЛЮЧАЕТСЯ...`;
+        state.bannerSubtext = 'Ожидание восстановления связи';
+        state.bannerTimer = 2.4;
+      } else if (ev.type === 'reconnected') {
+        state.bannerText = `${label} ВЕРНУЛСЯ В БОЙ!`;
+        state.bannerSubtext = 'Связь восстановлена';
+        state.bannerTimer = 2.4;
+        sfx?.playBuffPickup?.();
+      } else if (ev.type === 'left') {
+        state.bannerText = `${label} ВЫШЕЛ ИЗ ИГРЫ`;
+        state.bannerSubtext = 'Игрок покинул комнату';
+        state.bannerTimer = 2.5;
+      }
+    }
   }
 
   function pickRespawnGrainKind(allowBuff, endlessBias) {
@@ -18470,6 +18827,7 @@ body.touch-active .hud-editor-panel {
     startCoopEndlessHost,
     startCoopEndlessGuest,
     applyCoopSnapshot,
+    handleCoopEvents,
     updateCoopGuestVisuals,
     spawnRatAt,
     spawnGrainAt,
@@ -18501,33 +18859,338 @@ body.touch-active .hud-editor-panel {
 
   const STORAGE_KEY = 'hrum_coop_server';
   const CLIENT_ID_STORAGE_KEY = 'hrum_coop_client_id';
+  const SESSION_TOKEN_STORAGE_KEY = 'hrum_coop_session_token';
+  const ICE_SERVERS_STORAGE_KEY = 'hrum_ice_servers';
   const FALLBACK_SERVER = 'http://192.168.0.104:5173';
-  const SYNC_INTERVAL_LAN = 0.033; // ~30 Hz
-  const SYNC_INTERVAL_P2P = 0.04; // 25 Hz
-  const SYNC_INTERVAL = SYNC_INTERVAL_LAN;
+
+  const SYNC_INTERVAL_LAN_MS = 33; // ~30 Hz fixed tick ceiling
+  const SYNC_INTERVAL_P2P_MS = 40; // 25 Hz fixed tick ceiling
+  const HEARTBEAT_INTERVAL_MS = 3500; // 3.5s heartbeat
+  const BG_LOOP_INTERVAL_MS = 120; // decoupled background watchdog
+  const RECONNECT_TRIGGER_MS = 2500; // enter RECONNECTING after 2.5s silence or 3 failures
+  const DEAD_TIMEOUT_MS = 10000; // <= 10s dead-connection detection
+  const BACKOFF_SCHEDULE_MS = [500, 1000, 2000, 4000];
   const FETCH_TIMEOUT_MS = 2500;
+  const NTFY_POLL_MAX_MS = 90000;
+  const P2P_MAX_BUFFERED_BYTES = 64 * 1024;
   const PLAIN_HEADERS = { 'Content-Type': 'text/plain; charset=utf-8' };
   const MAX_PLAYERS = 4;
+
+  // Unified Connection State Machine
+  const STATES = Object.freeze({
+    DISCONNECTED: 'DISCONNECTED',
+    CONNECTING: 'CONNECTING',
+    IN_LOBBY: 'IN_LOBBY',
+    MATCH_SYNCING: 'MATCH_SYNCING',
+    IN_GAME: 'IN_GAME',
+    RECONNECTING: 'RECONNECTING',
+    ERROR: 'ERROR',
+  });
 
   // WebRTC P2P constants
   const NTFY_BASE_V2 = 'https://ntfy.sh/hrumnorka-p2p-v2-';
   const MAX_CHUNK = 11000;
-  const ICE_CONFIG = {
-    iceServers: [
-      { urls: 'stun:stun.l.google.com:19302' },
-      { urls: 'stun:stun.cloudflare.com:3478' },
-    ],
-  };
+  const DEFAULT_ICE_SERVERS = [
+    { urls: 'stun:stun.l.google.com:19302' },
+    { urls: 'stun:stun.cloudflare.com:3478' },
+  ];
 
+  let customIceServers = null;
+
+  function buildIceConfig() {
+    let servers = DEFAULT_ICE_SERVERS.slice();
+    if (Array.isArray(customIceServers) && customIceServers.length > 0) {
+      servers = customIceServers.slice();
+    } else if (typeof window !== 'undefined' && Array.isArray(window.HRUM_ICE_SERVERS) && window.HRUM_ICE_SERVERS.length > 0) {
+      servers = window.HRUM_ICE_SERVERS.slice();
+    } else {
+      try {
+        const raw = window.localStorage && window.localStorage.getItem(ICE_SERVERS_STORAGE_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (Array.isArray(parsed) && parsed.length > 0) {
+            servers = parsed;
+          }
+        }
+      } catch {
+        // Ignore storage errors
+      }
+    }
+    return { iceServers: servers };
+  }
+
+  function setIceServers(servers) {
+    if (Array.isArray(servers) && servers.length > 0) {
+      customIceServers = servers.slice();
+      try {
+        window.localStorage && window.localStorage.setItem(ICE_SERVERS_STORAGE_KEY, JSON.stringify(customIceServers));
+      } catch {
+        // Ignore storage errors
+      }
+    } else {
+      customIceServers = null;
+      try {
+        window.localStorage && window.localStorage.removeItem(ICE_SERVERS_STORAGE_KEY);
+      } catch {
+        // Ignore storage errors
+      }
+    }
+  }
+
+  // Runtime state
   let session = createEmptySession();
-  let syncAccum = 0;
+  let connState = STATES.DISCONNECTED;
+  let syncEpoch = 0;
   let inFlight = false;
+  let lastSyncSentMs = 0;
+  let lastSuccessMs = 0;
+  let disconnectStartedMs = 0;
+  let consecutiveFailures = 0;
+  let reconnectAttempts = 0;
+  let lastConnParams = null;
+
   let lastSentMapVersion = -1;
   let lastRecvMapVersion = -1;
-  let memoryClientId = '';
+  let lastAppliedSnapSeq = 0;
+  let lastProcessedEventSeq = 0;
+  let hostSnapSeq = 0;
+  let guestInputSeq = 0;
+  let lastSentGrainsSig = '';
+  let grainsVersion = 0;
+  let forceFullGrainsNext = true;
+  let forceFullMapNext = false;
+  let lastGuestCountSeen = 0;
+  let actionCounters = { attack: 0, shoot: 0, dash: 0 };
+
+  let latestState = null;
+  let latestInput = null;
+  let latestSfx = null;
   let pendingImmediateHostSync = false;
   let pendingImmediateState = null;
   let pendingImmediateSfx = null;
+
+  let memoryClientId = '';
+  let memorySessionToken = '';
+
+  // Diagnostics & traffic telemetry
+  let pingMs = null;
+  let lastRttMs = null;
+  let txTimestamps = [];
+  let rxTimestamps = [];
+  let txTotal = 0;
+  let rxTotal = 0;
+  let droppedOutOfOrder = 0;
+  let lastError = '';
+  let lastErrorAt = 0;
+
+  // Subscriber & timer registries (for guaranteed cleanup / 0 leaks)
+  const stateListeners = new Set();
+  let heartbeatTimer = null;
+  let bgLoopTimer = null;
+  let reconnectTimer = null;
+  let ntfyPollTimer = null;
+  let ntfyMaxTimer = null;
+  let p2pReconnectTimer = null;
+
+  // Global lifecycle listeners (bound ONCE via singleton guard)
+  let globalLifecycleBound = false;
+  let globalListenersCount = 0;
+  let boundVisibilityHandler = null;
+  let boundOnlineHandler = null;
+  let boundOfflineHandler = null;
+  let boundPageHideHandler = null;
+  let boundBeforeUnloadHandler = null;
+
+  // Diagnostic fault-injection hook (all disabled in production)
+  let netFault = {
+    latencyMinMs: 0,
+    latencyMaxMs: 0,
+    dropRate: 0,
+    blocked: false,
+  };
+
+  // WebRTC P2P runtime state
+  let p2pPc = null;
+  let p2pDc = null;
+  let p2pPendingMap = null;
+  let p2pPendingSnap = null;
+  let p2pChunkBuf = createEmptyChunkBuf();
+  let p2pLastPeerRecvMs = 0;
+  let p2pPingSeq = 0;
+
+  function nowPerf() {
+    return typeof performance !== 'undefined' && typeof performance.now === 'function'
+      ? performance.now()
+      : Date.now();
+  }
+
+  function formatTimeHHMMSS(epochMs) {
+    if (!epochMs) return '';
+    try {
+      const d = new Date(epochMs);
+      const hh = String(d.getHours()).padStart(2, '0');
+      const mm = String(d.getMinutes()).padStart(2, '0');
+      const ss = String(d.getSeconds()).padStart(2, '0');
+      return `${hh}:${mm}:${ss}`;
+    } catch {
+      return '';
+    }
+  }
+
+  function recordTx() {
+    const t = nowPerf();
+    txTotal++;
+    txTimestamps.push(t);
+    pruneWindow(txTimestamps, t);
+  }
+
+  function recordRx() {
+    const t = nowPerf();
+    rxTotal++;
+    rxTimestamps.push(t);
+    pruneWindow(rxTimestamps, t);
+  }
+
+  function pruneWindow(arr, nowMs) {
+    const cutoff = nowMs - 1000;
+    let i = 0;
+    while (i < arr.length && arr[i] < cutoff) i++;
+    if (i > 0) arr.splice(0, i);
+  }
+
+  function updateRtt(rttMs) {
+    if (!Number.isFinite(rttMs) || rttMs < 0) return;
+    const clamped = Math.round(rttMs);
+    lastRttMs = clamped;
+    if (pingMs === null) {
+      pingMs = clamped;
+    } else {
+      pingMs = Math.round(pingMs * 0.65 + clamped * 0.35);
+    }
+  }
+
+  function recordError(msg) {
+    if (!msg) return;
+    lastError = String(msg);
+    lastErrorAt = Date.now();
+  }
+
+  function setState(nextState, info = {}) {
+    const prev = connState;
+    const valid = Object.values(STATES).includes(nextState) ? nextState : STATES.ERROR;
+    connState = valid;
+    session.state = valid;
+
+    if (typeof info.statusText === 'string') {
+      session.statusText = info.statusText;
+    }
+    if (typeof info.error === 'string') {
+      session.error = info.error;
+      if (info.error) {
+        recordError(info.error);
+      }
+    } else if (valid === STATES.IN_GAME || valid === STATES.IN_LOBBY || valid === STATES.DISCONNECTED) {
+      session.error = '';
+    }
+
+    if (latestState && latestState.coop) {
+      latestState.coop.connState = valid;
+      latestState.coop.error = session.error;
+    }
+
+    if (prev !== valid || info.forceNotify) {
+      const payload = {
+        prevState: prev,
+        state: valid,
+        code: session.code,
+        role: session.role,
+        playerId: session.localPlayerId,
+        transport: session.transport,
+        statusText: session.statusText,
+        error: session.error,
+        reconnectAttempts,
+        canRetry: Boolean(lastConnParams && (valid === STATES.ERROR || valid === STATES.DISCONNECTED)),
+      };
+      for (const fn of stateListeners) {
+        try {
+          fn(payload);
+        } catch {
+          // Isolate subscriber errors
+        }
+      }
+    }
+  }
+
+  function onStateChange(fn) {
+    if (typeof fn !== 'function') return () => {};
+    stateListeners.add(fn);
+    return () => {
+      stateListeners.delete(fn);
+    };
+  }
+
+  function getState() {
+    return connState;
+  }
+
+  function countActiveTimers() {
+    let count = 0;
+    if (heartbeatTimer !== null) count++;
+    if (bgLoopTimer !== null) count++;
+    if (reconnectTimer !== null) count++;
+    if (ntfyPollTimer !== null) count++;
+    if (ntfyMaxTimer !== null) count++;
+    if (p2pReconnectTimer !== null) count++;
+    return count;
+  }
+
+  function stopAllTimers() {
+    if (heartbeatTimer !== null) {
+      clearInterval(heartbeatTimer);
+      heartbeatTimer = null;
+    }
+    if (bgLoopTimer !== null) {
+      clearInterval(bgLoopTimer);
+      bgLoopTimer = null;
+    }
+    if (reconnectTimer !== null) {
+      clearTimeout(reconnectTimer);
+      reconnectTimer = null;
+    }
+    if (ntfyPollTimer !== null) {
+      clearInterval(ntfyPollTimer);
+      ntfyPollTimer = null;
+    }
+    if (ntfyMaxTimer !== null) {
+      clearTimeout(ntfyMaxTimer);
+      ntfyMaxTimer = null;
+    }
+    if (p2pReconnectTimer !== null) {
+      clearTimeout(p2pReconnectTimer);
+      p2pReconnectTimer = null;
+    }
+  }
+
+  function startSessionLoops() {
+    if (heartbeatTimer === null) {
+      heartbeatTimer = setInterval(() => {
+        if (!session.active) {
+          stopAllTimers();
+          return;
+        }
+        void sendHeartbeat();
+      }, HEARTBEAT_INTERVAL_MS);
+    }
+    if (bgLoopTimer === null) {
+      bgLoopTimer = setInterval(() => {
+        if (!session.active) {
+          stopAllTimers();
+          return;
+        }
+        onBackgroundTick();
+      }, BG_LOOP_INTERVAL_MS);
+    }
+  }
 
   function getClientId() {
     if (memoryClientId) return memoryClientId;
@@ -18555,15 +19218,43 @@ body.touch-active .hud-editor-panel {
     return memoryClientId;
   }
 
-  // WebRTC P2P runtime state
-  let p2pPc = null;
-  let p2pDc = null;
-  let ntfyPollTimer = null;
-  let p2pLatestState = null;
-  let p2pLatestSfx = null;
-  let p2pPendingMap = null;
-  let p2pPendingSnap = null;
-  let p2pChunkBuf = createEmptyChunkBuf();
+  function getSessionToken() {
+    if (memorySessionToken) return memorySessionToken;
+    try {
+      if (typeof window !== 'undefined' && window.sessionStorage) {
+        const existing = window.sessionStorage.getItem(SESSION_TOKEN_STORAGE_KEY);
+        if (existing && existing.trim()) {
+          memorySessionToken = existing.trim();
+          return memorySessionToken;
+        }
+      }
+    } catch {
+      // Ignore sessionStorage restrictions
+    }
+    const generated =
+      'tok-' + Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
+    memorySessionToken = generated;
+    try {
+      if (typeof window !== 'undefined' && window.sessionStorage) {
+        window.sessionStorage.setItem(SESSION_TOKEN_STORAGE_KEY, generated);
+      }
+    } catch {
+      // Ignore sessionStorage restrictions
+    }
+    return memorySessionToken;
+  }
+
+  function persistSessionToken(tok) {
+    if (typeof tok !== 'string' || !tok.trim()) return;
+    memorySessionToken = tok.trim();
+    try {
+      if (typeof window !== 'undefined' && window.sessionStorage) {
+        window.sessionStorage.setItem(SESSION_TOKEN_STORAGE_KEY, memorySessionToken);
+      }
+    } catch {
+      // Ignore
+    }
+  }
 
   function createEmptyChunkBuf() {
     return { v: -1, n: 0, parts: [], received: 0 };
@@ -18572,10 +19263,12 @@ body.touch-active .hud-editor-panel {
   function createEmptySession() {
     return {
       active: false,
+      state: STATES.DISCONNECTED,
       transport: null, // 'lan' | 'p2p' | null
       role: null, // 'host' | 'guest' | null
       code: '',
       serverBase: '',
+      sessionToken: '',
       localName: '',
       localPlayerId: 'p1',
       playersCount: 1,
@@ -18588,6 +19281,35 @@ body.touch-active .hud-editor-panel {
       statusText: '',
       error: '',
     };
+  }
+
+  function resetProtocolCounters() {
+    syncEpoch++;
+    inFlight = false;
+    lastSyncSentMs = 0;
+    lastSuccessMs = nowPerf();
+    disconnectStartedMs = 0;
+    consecutiveFailures = 0;
+    reconnectAttempts = 0;
+    lastSentMapVersion = -1;
+    lastRecvMapVersion = -1;
+    lastAppliedSnapSeq = 0;
+    lastProcessedEventSeq = 0;
+    hostSnapSeq = 0;
+    guestInputSeq = 0;
+    lastSentGrainsSig = '';
+    grainsVersion = 0;
+    forceFullGrainsNext = true;
+    forceFullMapNext = false;
+    lastGuestCountSeen = 0;
+    actionCounters = { attack: 0, shoot: 0, dash: 0 };
+    pendingImmediateHostSync = false;
+    pendingImmediateState = null;
+    pendingImmediateSfx = null;
+    if (latestState && latestState.coop) {
+      latestState.coop.lastSnapSeq = 0;
+      latestState.coop.lastPlayedSfxId = 0;
+    }
   }
 
   function getLocalEquippedSkinId() {
@@ -18615,6 +19337,22 @@ body.touch-active .hud-editor-panel {
     }
     if (state.partnerHamsters && state.partnerHamsters[playerId]) {
       state.partnerHamsters[playerId].skinId = skinId;
+    }
+  }
+
+  function dispatchRoomEvents(state, events, sfx) {
+    if (!Array.isArray(events) || events.length === 0) return;
+    const fresh = [];
+    for (let i = 0; i < events.length; i++) {
+      const ev = events[i];
+      if (!ev || typeof ev.seq !== 'number') continue;
+      if (ev.seq <= lastProcessedEventSeq) continue;
+      lastProcessedEventSeq = ev.seq;
+      if (ev.playerId && ev.playerId === session.localPlayerId) continue;
+      fresh.push(ev);
+    }
+    if (fresh.length > 0 && state && typeof HRUM.handleCoopEvents === 'function') {
+      HRUM.handleCoopEvents(state, fresh, sfx);
     }
   }
 
@@ -18728,7 +19466,71 @@ body.touch-active .hud-editor-panel {
     return normalized;
   }
 
-  async function fetchJson(url, options = {}, timeoutMs = FETCH_TIMEOUT_MS) {
+  function delayMs(ms) {
+    return new Promise((resolve) => setTimeout(resolve, ms));
+  }
+
+  function _setNetFault(opts = {}) {
+    netFault = {
+      latencyMinMs: Math.max(0, Number(opts.latencyMinMs) || 0),
+      latencyMaxMs: Math.max(0, Number(opts.latencyMaxMs) || 0),
+      dropRate: Math.max(0, Math.min(1, Number(opts.dropRate) || 0)),
+      blocked: Boolean(opts.blocked),
+    };
+    if (netFault.latencyMaxMs < netFault.latencyMinMs) {
+      netFault.latencyMaxMs = netFault.latencyMinMs;
+    }
+    return { ...netFault };
+  }
+
+  function _getNetFault() {
+    return { ...netFault };
+  }
+
+  async function fetchJson(url, options = {}, timeoutMs = FETCH_TIMEOUT_MS, meta = {}) {
+    const isLeaveCleanup = String(url).includes('/api/coop/leave');
+    const trackTraffic = meta.trackTraffic !== false;
+    const tStart = nowPerf();
+
+    if (trackTraffic) {
+      recordTx();
+    }
+
+    // Fault-injection simulation (inactive unless _setNetFault enabled in tests)
+    if (!isLeaveCleanup) {
+      if (netFault.blocked) {
+        await delayMs(25);
+        return {
+          ok: false,
+          status: 0,
+          simulatedFault: true,
+          error: 'Нет связи с сервером (сеть недоступна)',
+        };
+      }
+      if (netFault.latencyMaxMs > 0) {
+        const span = Math.max(0, netFault.latencyMaxMs - netFault.latencyMinMs);
+        const jitter = netFault.latencyMinMs + Math.random() * span;
+        await delayMs(Math.round(jitter));
+      }
+      if (netFault.blocked) {
+        return {
+          ok: false,
+          status: 0,
+          simulatedFault: true,
+          error: 'Нет связи с сервером (сеть недоступна)',
+        };
+      }
+      if (netFault.dropRate > 0 && meta.droppable && Math.random() < netFault.dropRate) {
+        return {
+          ok: false,
+          status: 0,
+          simulatedFault: true,
+          packetDropped: true,
+          error: 'Пакет потерян в сети',
+        };
+      }
+    }
+
     const hasAbort = typeof AbortController === 'function';
     const controller = hasAbort ? new AbortController() : null;
     const timer = controller
@@ -18747,6 +19549,14 @@ body.touch-active .hud-editor-panel {
         signal: controller ? controller.signal : undefined,
       });
       const text = await resp.text();
+      const rtt = nowPerf() - tStart;
+      if (trackTraffic) {
+        recordRx();
+        if (meta.measureRtt) {
+          updateRtt(rtt);
+        }
+      }
+
       let data = null;
       if (text) {
         try {
@@ -18770,6 +19580,7 @@ body.touch-active .hud-editor-panel {
       const isAbort = err && err.name === 'AbortError';
       return {
         ok: false,
+        status: 0,
         error: isAbort ? 'Таймаут соединения с сервером' : 'Нет связи с сервером',
       };
     } finally {
@@ -18810,7 +19621,7 @@ body.touch-active .hud-editor-panel {
     }
   }
 
-  // === Compact SDP Signal Encoding / Decoding (HRUM1 deflate-raw / HRUM0 raw UTF-8) ===
+  // === Compact SDP Signal Encoding / Decoding ===
 
   function bytesToBase64Url(bytes) {
     let binary = '';
@@ -18908,7 +19719,7 @@ body.touch-active .hud-editor-panel {
 
   // === ICE Gathering & P2P Connection Management ===
 
-  function waitForIceGathering(pc, timeoutMs = 1800) {
+  function waitForIceGathering(pc, timeoutMs = 2800) {
     return new Promise((resolve) => {
       if (!pc || pc.iceGatheringState === 'complete') {
         resolve();
@@ -18917,6 +19728,7 @@ body.touch-active .hud-editor-panel {
 
       let done = false;
       let hasHostCandidate = false;
+      let hasReflexiveOrRelay = false;
       let earlyTimer = null;
 
       function finish() {
@@ -18941,13 +19753,21 @@ body.touch-active .hud-editor-panel {
           return;
         }
         const candStr = ev.candidate.candidate || '';
+        if (
+          ev.candidate.type === 'srflx' ||
+          ev.candidate.type === 'relay' ||
+          candStr.indexOf('typ srflx') >= 0 ||
+          candStr.indexOf('typ relay') >= 0
+        ) {
+          hasReflexiveOrRelay = true;
+        }
         if (ev.candidate.type === 'host' || candStr.indexOf('typ host') >= 0) {
           hasHostCandidate = true;
-          // If local hotspot host candidate is already gathered, avoid long STUN stalls offline
-          if (earlyTimer === null && timeoutMs > 900) {
+          // Give STUN/TURN 1800ms after host candidate before finishing offline
+          if (earlyTimer === null && timeoutMs > 1800) {
             earlyTimer = setTimeout(() => {
-              if (hasHostCandidate) finish();
-            }, 950);
+              if (hasHostCandidate || hasReflexiveOrRelay) finish();
+            }, 1800);
           }
         }
       }
@@ -18963,15 +19783,22 @@ body.touch-active .hud-editor-panel {
       clearInterval(ntfyPollTimer);
       ntfyPollTimer = null;
     }
+    if (ntfyMaxTimer !== null) {
+      clearTimeout(ntfyMaxTimer);
+      ntfyMaxTimer = null;
+    }
   }
 
   function teardownP2P() {
     stopNtfyPolling();
+    if (p2pReconnectTimer !== null) {
+      clearTimeout(p2pReconnectTimer);
+      p2pReconnectTimer = null;
+    }
     p2pChunkBuf = createEmptyChunkBuf();
     p2pPendingMap = null;
     p2pPendingSnap = null;
-    p2pLatestState = null;
-    p2pLatestSfx = null;
+    p2pLastPeerRecvMs = 0;
 
     if (p2pDc) {
       try {
@@ -18999,10 +19826,18 @@ body.touch-active .hud-editor-panel {
     }
   }
 
-  function sendP2PJson(obj) {
+  function sendP2PJson(obj, isCritical = false) {
     if (!p2pDc || p2pDc.readyState !== 'open') return false;
+    if (netFault.blocked) return false;
+    if (!isCritical && netFault.dropRate > 0 && Math.random() < netFault.dropRate) {
+      return false;
+    }
+    if (!isCritical && typeof p2pDc.bufferedAmount === 'number' && p2pDc.bufferedAmount > P2P_MAX_BUFFERED_BYTES) {
+      return false;
+    }
     try {
       p2pDc.send(JSON.stringify(obj));
+      recordTx();
       return true;
     } catch {
       return false;
@@ -19025,6 +19860,7 @@ body.touch-active .hud-editor-panel {
             d: part,
           })
         );
+        recordTx();
       }
       return true;
     } catch {
@@ -19042,15 +19878,30 @@ body.touch-active .hud-editor-panel {
     }
     if (!msg || typeof msg !== 'object') return;
 
+    recordRx();
+    p2pLastPeerRecvMs = nowPerf();
+    lastSuccessMs = p2pLastPeerRecvMs;
+
+    if (msg.type === 'ping') {
+      sendP2PJson({ type: 'pong', t: msg.t || Date.now(), seq: msg.seq || 0 }, true);
+      return;
+    }
+    if (msg.type === 'pong') {
+      if (typeof msg.t === 'number' && msg.t > 0) {
+        updateRtt(Math.max(0, Date.now() - msg.t));
+      }
+      return;
+    }
+
     if (msg.type === 'meta') {
       if (typeof msg.name === 'string' && msg.name.trim()) {
         session.partnerName = msg.name.trim();
-        if (p2pLatestState && p2pLatestState.coop) {
-          p2pLatestState.coop.partnerName = session.partnerName;
+        if (latestState && latestState.coop) {
+          latestState.coop.partnerName = session.partnerName;
         }
       }
       if (session.role === 'host' && typeof msg.skinId === 'string' && msg.skinId) {
-        applyGuestSkinToHostState(p2pLatestState, msg.skinId);
+        applyGuestSkinToHostState(latestState, msg.skinId);
       }
       return;
     }
@@ -19065,13 +19916,14 @@ body.touch-active .hud-editor-panel {
         (msg.input && typeof msg.input.skinId === 'string' && msg.input.skinId) ||
         (typeof msg.skinId === 'string' ? msg.skinId : '');
       if (incomingSkin) {
-        applyGuestSkinToHostState(p2pLatestState, incomingSkin);
+        applyGuestSkinToHostState(latestState, incomingSkin);
       }
-      if (p2pLatestState && p2pLatestState.coop) {
-        p2pLatestState.coop.partnerConnected = true;
-        p2pLatestState.coop.partnerName = session.partnerName || 'Друг';
-        p2pLatestState.coop.guestInput = msg.input || null;
-        p2pLatestState.coop.error = '';
+      if (latestState && latestState.coop) {
+        latestState.coop.partnerConnected = true;
+        latestState.coop.partnerName = session.partnerName || 'Друг';
+        latestState.coop.guestInput = msg.input || null;
+        latestState.coop.guestInputs = { p2: msg.input || null };
+        latestState.coop.error = '';
       }
       return;
     }
@@ -19096,11 +19948,13 @@ body.touch-active .hud-editor-panel {
         p2pChunkBuf = createEmptyChunkBuf();
         try {
           const mapData = JSON.parse(joined);
-          lastRecvMapVersion = v;
-          if (p2pLatestState && typeof HRUM.applyCoopSnapshot === 'function') {
-            invokeApplyCoopSnapshot(p2pLatestState, { mapVersion: v, mapData }, p2pLatestSfx);
-          } else {
-            p2pPendingMap = { mapVersion: v, mapData };
+          if (v >= lastRecvMapVersion) {
+            lastRecvMapVersion = v;
+            if (latestState && typeof HRUM.applyCoopSnapshot === 'function') {
+              invokeApplyCoopSnapshot(latestState, { mapVersion: v, mapData }, latestSfx);
+            } else {
+              p2pPendingMap = { mapVersion: v, mapData };
+            }
           }
         } catch {
           // Ignore malformed chunk assembly
@@ -19111,22 +19965,37 @@ body.touch-active .hud-editor-panel {
 
     // Guest receives live host snapshot
     if (session.role === 'guest' && msg.type === 'snap') {
+      const incomingSeq = Number(msg.seq || (msg.snapshot && msg.snapshot.seq) || 0);
+      if (incomingSeq > 0 && incomingSeq < lastAppliedSnapSeq) {
+        droppedOutOfOrder++;
+        return;
+      }
+      if (incomingSeq > 0) {
+        lastAppliedSnapSeq = incomingSeq;
+      }
+
       session.partnerConnected = true;
       session.started = Boolean(msg.started);
       session.error = '';
-      if (p2pLatestState && p2pLatestState.coop) {
-        p2pLatestState.coop.partnerConnected = true;
-        p2pLatestState.coop.hostAlive = true;
-        p2pLatestState.coop.started = session.started;
-        p2pLatestState.coop.error = '';
+      if (session.started) {
+        setState(lastRecvMapVersion > 0 ? STATES.IN_GAME : STATES.MATCH_SYNCING);
+      }
+      if (latestState && latestState.coop) {
+        latestState.coop.partnerConnected = true;
+        latestState.coop.hostAlive = true;
+        latestState.coop.started = session.started;
+        latestState.coop.error = '';
       }
       if (msg.snapshot) {
-        if (p2pLatestState && typeof HRUM.applyCoopSnapshot === 'function') {
+        if (latestState && typeof HRUM.applyCoopSnapshot === 'function') {
           invokeApplyCoopSnapshot(
-            p2pLatestState,
+            latestState,
             { started: session.started, snapshot: msg.snapshot },
-            p2pLatestSfx
+            latestSfx
           );
+          if (session.started && latestState.map) {
+            setState(STATES.IN_GAME);
+          }
         } else {
           p2pPendingSnap = { started: session.started, snapshot: msg.snapshot };
         }
@@ -19140,22 +20009,31 @@ body.touch-active .hud-editor-panel {
     dc.onopen = () => {
       stopNtfyPolling();
       lastSentMapVersion = -1;
+      forceFullGrainsNext = true;
+      p2pLastPeerRecvMs = nowPerf();
+      lastSuccessMs = p2pLastPeerRecvMs;
       session.partnerConnected = true;
-      session.error = '';
-      session.statusText =
-        role === 'host'
-          ? 'Друг подключился напрямую (P2P)!'
-          : 'Подключено напрямую! Ждём старта...';
-      if (p2pLatestState && p2pLatestState.coop) {
-        p2pLatestState.coop.partnerConnected = true;
-        p2pLatestState.coop.hostAlive = true;
-        p2pLatestState.coop.error = '';
-      }
-      sendP2PJson({
-        type: 'meta',
-        name: session.localName || (role === 'host' ? 'Хост' : 'Друг'),
-        skinId: getLocalEquippedSkinId(),
+      setState(session.started ? STATES.IN_GAME : STATES.IN_LOBBY, {
+        statusText:
+          role === 'host'
+            ? 'Друг подключился напрямую (P2P)!'
+            : 'Подключено напрямую! Ждём старта...',
+        error: '',
       });
+      if (latestState && latestState.coop) {
+        latestState.coop.partnerConnected = true;
+        latestState.coop.hostAlive = true;
+        latestState.coop.error = '';
+      }
+      sendP2PJson(
+        {
+          type: 'meta',
+          name: session.localName || (role === 'host' ? 'Хост' : 'Друг'),
+          skinId: getLocalEquippedSkinId(),
+        },
+        true
+      );
+      startSessionLoops();
     };
 
     dc.onmessage = (ev) => {
@@ -19166,24 +20044,26 @@ body.touch-active .hud-editor-panel {
       if (!session.active || session.transport !== 'p2p') return;
       session.partnerConnected = false;
       if (role === 'guest') {
-        session.error = 'Хост закрыл комнату';
-        session.statusText = 'Соединение с хостом закрыто';
+        const msg = 'Хост закрыл P2P-комнату';
+        setState(STATES.ERROR, { error: msg, statusText: 'Соединение с хостом закрыто' });
+        if (latestState && latestState.coop) {
+          latestState.coop.partnerConnected = false;
+          latestState.coop.hostAlive = false;
+          latestState.coop.error = msg;
+        }
       } else {
         session.statusText = 'Друг отключился';
-      }
-      if (p2pLatestState && p2pLatestState.coop) {
-        p2pLatestState.coop.partnerConnected = false;
-        if (role === 'guest') {
-          p2pLatestState.coop.hostAlive = false;
-          p2pLatestState.coop.error = session.error;
-        } else {
-          p2pLatestState.coop.guestInput = null;
+        if (latestState && latestState.coop) {
+          latestState.coop.partnerConnected = false;
+          latestState.coop.guestInput = null;
+          latestState.coop.guestInputs = {};
         }
       }
     };
 
     dc.onerror = () => {
       if (!session.active || session.transport !== 'p2p') return;
+      recordError('Ошибка P2P-канала');
       session.error = 'Ошибка P2P-канала';
     };
   }
@@ -19192,15 +20072,52 @@ body.touch-active .hud-editor-panel {
     pc.onconnectionstatechange = () => {
       if (!session.active || session.transport !== 'p2p' || pc !== p2pPc) return;
       const st = pc.connectionState;
-      if (st === 'failed' || st === 'closed') {
-        session.partnerConnected = false;
-        session.statusText = 'P2P-соединение разорвано';
-        if (role === 'guest') {
-          session.error = 'Не удалось удержать связь с хостом';
-          if (p2pLatestState && p2pLatestState.coop) {
-            p2pLatestState.coop.hostAlive = false;
-            p2pLatestState.coop.error = session.error;
+      if (st === 'disconnected') {
+        setState(STATES.RECONNECTING, {
+          statusText: 'Восстанавливаем P2P-соединение...',
+          error: 'Временный разрыв P2P',
+        });
+        try {
+          if (typeof pc.restartIce === 'function') {
+            pc.restartIce();
           }
+        } catch {
+          // Ignore unsupported restartIce
+        }
+        if (p2pReconnectTimer === null) {
+          p2pReconnectTimer = setTimeout(() => {
+            p2pReconnectTimer = null;
+            if (!session.active || session.transport !== 'p2p' || pc !== p2pPc) return;
+            if (pc.connectionState !== 'connected') {
+              const msg = 'P2P-соединение потеряно (таймаут 10 сек)';
+              setState(STATES.ERROR, { error: msg, statusText: msg });
+              if (role === 'guest' && latestState && latestState.coop) {
+                latestState.coop.hostAlive = false;
+                latestState.coop.error = msg;
+              }
+            }
+          }, DEAD_TIMEOUT_MS);
+        }
+      } else if (st === 'connected') {
+        if (p2pReconnectTimer !== null) {
+          clearTimeout(p2pReconnectTimer);
+          p2pReconnectTimer = null;
+        }
+        setState(session.started ? STATES.IN_GAME : STATES.IN_LOBBY, {
+          statusText: 'P2P-соединение восстановлено!',
+          error: '',
+        });
+      } else if (st === 'failed' || st === 'closed') {
+        if (p2pReconnectTimer !== null) {
+          clearTimeout(p2pReconnectTimer);
+          p2pReconnectTimer = null;
+        }
+        session.partnerConnected = false;
+        const msg = role === 'guest' ? 'Не удалось удержать P2P-связь с хостом' : 'P2P-соединение разорвано';
+        setState(STATES.ERROR, { error: msg, statusText: msg });
+        if (role === 'guest' && latestState && latestState.coop) {
+          latestState.coop.hostAlive = false;
+          latestState.coop.error = msg;
         }
       }
     };
@@ -19253,7 +20170,8 @@ body.touch-active .hud-editor-panel {
           headers: PLAIN_HEADERS,
           body: JSON.stringify({ topic: topicSuffix, body }),
         },
-        5500
+        5500,
+        { trackTraffic: false }
       );
       if (proxyRes && proxyRes.status !== 404) {
         return {
@@ -19281,7 +20199,8 @@ body.touch-active .hud-editor-panel {
       const proxyRes = await fetchJson(
         localBase + '/api/coop/signal?topic=' + encodeURIComponent(topicSuffix),
         { method: 'GET' },
-        5500
+        5500,
+        { trackTraffic: false }
       );
       if (proxyRes && proxyRes.status !== 404) {
         return {
@@ -19300,25 +20219,26 @@ body.touch-active .hud-editor-panel {
     );
   }
 
-  function delayMs(ms) {
-    return new Promise((resolve) => setTimeout(resolve, ms));
-  }
-
-  // === Mode A: 4-Digit Code P2P via Server Signal Proxy / ntfy.sh ===
+  // === Mode A: 4-Digit Code P2P ===
 
   async function createP2PRoom(hostName = 'Хост') {
     if (typeof RTCPeerConnection !== 'function') {
+      setState(STATES.ERROR, { error: 'WebRTC не поддерживается этим браузером' });
       return { ok: false, error: 'WebRTC не поддерживается этим браузером' };
     }
+    stopAllTimers();
     teardownP2P();
+    resetProtocolCounters();
+    setState(STATES.CONNECTING, { statusText: 'Создаём P2P-комнату...' });
 
     const cleanName = String(hostName || 'Хост').trim() || 'Хост';
     const code = String(1000 + Math.floor(Math.random() * 9000));
+    lastConnParams = { transport: 'p2p', role: 'host', localName: cleanName };
 
     let pc;
     let encodedOffer;
     try {
-      pc = new RTCPeerConnection(ICE_CONFIG);
+      pc = new RTCPeerConnection(buildIceConfig());
       p2pPc = pc;
       attachPcStateHandlers(pc, 'host');
 
@@ -19327,27 +20247,22 @@ body.touch-active .hud-editor-panel {
 
       const offer = await pc.createOffer();
       await pc.setLocalDescription(offer);
-      await waitForIceGathering(pc, 1800);
+      await waitForIceGathering(pc, 2800);
       encodedOffer = await encodeSignal(pc.localDescription);
     } catch (err) {
       teardownP2P();
-      return {
-        ok: false,
-        error: 'Не удалось создать P2P-подключение: ' + (err && err.message ? err.message : 'ошибка'),
-      };
+      const msg = 'Не удалось создать P2P-подключение: ' + (err && err.message ? err.message : 'ошибка');
+      setState(STATES.ERROR, { error: msg });
+      return { ok: false, error: msg };
     }
 
     const pub = await signalPublish(code + '-o', encodedOffer);
-
-    syncAccum = SYNC_INTERVAL;
-    inFlight = false;
-    lastSentMapVersion = -1;
-    lastRecvMapVersion = -1;
 
     if (!pub.ok) {
       session = {
         ...createEmptySession(),
         active: true,
+        state: STATES.IN_LOBBY,
         transport: 'p2p',
         role: 'host',
         code: 'OFFLINE',
@@ -19357,17 +20272,23 @@ body.touch-active .hud-editor-panel {
         statusText: 'Используй Офлайн-код ниже',
         error: 'Не удалось связаться с сигналингом — используй Офлайн-код ниже!',
       };
+      setState(STATES.IN_LOBBY, {
+        statusText: session.statusText,
+        error: session.error,
+        forceNotify: true,
+      });
       return {
         ok: false,
         code,
         offlineFallbackCode: encodedOffer,
-        error: 'Не удалось связаться с сигналингом — используй Офлайн-код ниже!',
+        error: session.error,
       };
     }
 
     session = {
       ...createEmptySession(),
       active: true,
+      state: STATES.IN_LOBBY,
       transport: 'p2p',
       role: 'host',
       code,
@@ -19376,9 +20297,15 @@ body.touch-active .hud-editor-panel {
       maxPlayers: 2,
       statusText: 'Ждём друга по коду...',
     };
+    setState(STATES.IN_LOBBY, { statusText: 'Ждём друга по коду...', error: '' });
 
+    const myEpoch = syncEpoch;
     let polling = false;
     ntfyPollTimer = setInterval(() => {
+      if (myEpoch !== syncEpoch) {
+        stopNtfyPolling();
+        return;
+      }
       if (polling || !session.active || session.transport !== 'p2p' || session.role !== 'host') {
         return;
       }
@@ -19389,23 +20316,32 @@ body.touch-active .hud-editor-panel {
       polling = true;
       void signalPoll(code + '-a')
         .then(async (res) => {
-          if (!res.ok || !p2pPc || p2pPc.remoteDescription) return;
+          if (myEpoch !== syncEpoch || !res.ok || !p2pPc || p2pPc.remoteDescription) return;
           const ansSig = extractSignalFromSignalText(res.text);
           if (!ansSig) return;
           const ansDesc = await decodeSignal(ansSig);
-          if (p2pPc && !p2pPc.remoteDescription) {
+          if (myEpoch === syncEpoch && p2pPc && !p2pPc.remoteDescription) {
             stopNtfyPolling();
             session.statusText = 'Устанавливаем прямое P2P-соединение...';
             await p2pPc.setRemoteDescription(ansDesc);
           }
         })
         .catch(() => {
-          // Keep polling until answer arrives or user leaves
+          // Keep polling until answer arrives or timeout
         })
         .finally(() => {
           polling = false;
         });
     }, 1200);
+
+    // Bounded TTL for signaling poll (prevents infinite background timer leak)
+    ntfyMaxTimer = setTimeout(() => {
+      if (myEpoch !== syncEpoch) return;
+      if (ntfyPollTimer !== null && (!p2pDc || p2pDc.readyState !== 'open')) {
+        stopNtfyPolling();
+        session.statusText = 'Время ожидания кода истекло — создай комнату заново';
+      }
+    }, NTFY_POLL_MAX_MS);
 
     return {
       ok: true,
@@ -19446,15 +20382,22 @@ body.touch-active .hud-editor-panel {
 
   async function joinP2PRoom(code, guestName = 'Друг') {
     if (typeof RTCPeerConnection !== 'function') {
+      setState(STATES.ERROR, { error: 'WebRTC не поддерживается этим браузером' });
       return { ok: false, error: 'WebRTC не поддерживается этим браузером' };
     }
+    stopAllTimers();
     teardownP2P();
+    resetProtocolCounters();
 
     const cleanCode = String(code || '').replace(/\D+/g, '').trim();
     const cleanName = String(guestName || 'Друг').trim() || 'Друг';
     if (!cleanCode) {
+      setState(STATES.ERROR, { error: 'Введи 4-значный код комнаты' });
       return { ok: false, error: 'Введи 4-значный код комнаты' };
     }
+
+    lastConnParams = { transport: 'p2p', role: 'guest', code: cleanCode, localName: cleanName };
+    setState(STATES.CONNECTING, { statusText: 'Ищем P2P-комнату #' + cleanCode + '...' });
 
     let offerSig = null;
     let signalReachable = false;
@@ -19472,23 +20415,20 @@ body.touch-active .hud-editor-panel {
     }
 
     if (!offerSig) {
-      // Cross-tab safety net: check if the room exists on local Wi-Fi / hotspot
       const lanFallback = await tryLanCrossFallback(cleanCode, cleanName);
       if (lanFallback) {
         return lanFallback;
       }
-      if (!signalReachable) {
-        return {
-          ok: false,
-          error: 'Нет связи с сигналингом — используй Офлайн-подключение!',
-        };
-      }
-      return { ok: false, error: 'Комната с кодом ' + cleanCode + ' не найдена' };
+      const errMsg = !signalReachable
+        ? 'Нет связи с сигналингом — используй Офлайн-подключение!'
+        : 'Комната с кодом ' + cleanCode + ' не найдена';
+      setState(STATES.ERROR, { error: errMsg });
+      return { ok: false, error: errMsg };
     }
 
     try {
       const offerDesc = await decodeSignal(offerSig);
-      const pc = new RTCPeerConnection(ICE_CONFIG);
+      const pc = new RTCPeerConnection(buildIceConfig());
       p2pPc = pc;
       attachPcStateHandlers(pc, 'guest');
 
@@ -19501,18 +20441,21 @@ body.touch-active .hud-editor-panel {
       await pc.setRemoteDescription(offerDesc);
       const answer = await pc.createAnswer();
       await pc.setLocalDescription(answer);
-      await waitForIceGathering(pc, 1800);
+      await waitForIceGathering(pc, 2800);
       const encodedAnswer = await encodeSignal(pc.localDescription);
 
       const pub = await signalPublish(cleanCode + '-a', encodedAnswer);
       if (!pub.ok) {
         teardownP2P();
-        return { ok: false, error: 'Не удалось отправить ответ хосту' };
+        const msg = 'Не удалось отправить ответ хосту';
+        setState(STATES.ERROR, { error: msg });
+        return { ok: false, error: msg };
       }
 
       session = {
         ...createEmptySession(),
         active: true,
+        state: STATES.CONNECTING,
         transport: 'p2p',
         role: 'guest',
         code: cleanCode,
@@ -19523,32 +20466,31 @@ body.touch-active .hud-editor-panel {
         partnerName: 'Хост',
         statusText: 'Устанавливаем прямое P2P-соединение...',
       };
-      syncAccum = SYNC_INTERVAL;
-      inFlight = false;
-      lastSentMapVersion = -1;
-      lastRecvMapVersion = -1;
+      setState(STATES.CONNECTING, { statusText: session.statusText, error: '' });
 
       return { ok: true, code: cleanCode, role: 'guest', transport: 'p2p' };
     } catch (err) {
       teardownP2P();
-      return {
-        ok: false,
-        error: 'Ошибка P2P-подключения: ' + (err && err.message ? err.message : 'сбой'),
-      };
+      const msg = 'Ошибка P2P-подключения: ' + (err && err.message ? err.message : 'сбой');
+      setState(STATES.ERROR, { error: msg });
+      return { ok: false, error: msg };
     }
   }
 
-  // === Mode B: Fully Offline P2P (Copy/Paste Codes, Zero Internet Required) ===
+  // === Mode B: Offline P2P ===
 
   async function createP2POfflineOffer(hostName = 'Хост') {
     if (typeof RTCPeerConnection !== 'function') {
       return { ok: false, error: 'WebRTC не поддерживается этим браузером' };
     }
+    stopAllTimers();
     teardownP2P();
+    resetProtocolCounters();
+    setState(STATES.CONNECTING, { statusText: 'Создаём офлайн-код...' });
 
     const cleanName = String(hostName || 'Хост').trim() || 'Хост';
     try {
-      const pc = new RTCPeerConnection(ICE_CONFIG);
+      const pc = new RTCPeerConnection(buildIceConfig());
       p2pPc = pc;
       attachPcStateHandlers(pc, 'host');
 
@@ -19557,12 +20499,13 @@ body.touch-active .hud-editor-panel {
 
       const offer = await pc.createOffer();
       await pc.setLocalDescription(offer);
-      await waitForIceGathering(pc, 1800);
+      await waitForIceGathering(pc, 2800);
       const encodedOffer = await encodeSignal(pc.localDescription);
 
       session = {
         ...createEmptySession(),
         active: true,
+        state: STATES.IN_LOBBY,
         transport: 'p2p',
         role: 'host',
         code: 'OFFLINE',
@@ -19571,18 +20514,14 @@ body.touch-active .hud-editor-panel {
         maxPlayers: 2,
         statusText: 'Передай офлайн-код другу и вставь его ответ',
       };
-      syncAccum = SYNC_INTERVAL;
-      inFlight = false;
-      lastSentMapVersion = -1;
-      lastRecvMapVersion = -1;
+      setState(STATES.IN_LOBBY, { statusText: session.statusText, error: '' });
 
       return { ok: true, code: encodedOffer, transport: 'p2p' };
     } catch (err) {
       teardownP2P();
-      return {
-        ok: false,
-        error: 'Не удалось создать офлайн-код: ' + (err && err.message ? err.message : 'ошибка'),
-      };
+      const msg = 'Не удалось создать офлайн-код: ' + (err && err.message ? err.message : 'ошибка');
+      setState(STATES.ERROR, { error: msg });
+      return { ok: false, error: msg };
     }
   }
 
@@ -19590,12 +20529,15 @@ body.touch-active .hud-editor-panel {
     if (typeof RTCPeerConnection !== 'function') {
       return { ok: false, error: 'WebRTC не поддерживается этим браузером' };
     }
+    stopAllTimers();
     teardownP2P();
+    resetProtocolCounters();
+    setState(STATES.CONNECTING, { statusText: 'Обрабатываем офлайн-код...' });
 
     const cleanName = String(guestName || 'Друг').trim() || 'Друг';
     try {
       const offerDesc = await decodeSignal(offerCode);
-      const pc = new RTCPeerConnection(ICE_CONFIG);
+      const pc = new RTCPeerConnection(buildIceConfig());
       p2pPc = pc;
       attachPcStateHandlers(pc, 'guest');
 
@@ -19608,12 +20550,13 @@ body.touch-active .hud-editor-panel {
       await pc.setRemoteDescription(offerDesc);
       const answer = await pc.createAnswer();
       await pc.setLocalDescription(answer);
-      await waitForIceGathering(pc, 1800);
+      await waitForIceGathering(pc, 2800);
       const encodedAnswer = await encodeSignal(pc.localDescription);
 
       session = {
         ...createEmptySession(),
         active: true,
+        state: STATES.CONNECTING,
         transport: 'p2p',
         role: 'guest',
         code: 'OFFLINE',
@@ -19624,18 +20567,14 @@ body.touch-active .hud-editor-panel {
         partnerName: 'Хост',
         statusText: 'Отправь код ответа хосту для прямого соединения',
       };
-      syncAccum = SYNC_INTERVAL;
-      inFlight = false;
-      lastSentMapVersion = -1;
-      lastRecvMapVersion = -1;
+      setState(STATES.CONNECTING, { statusText: session.statusText, error: '' });
 
       return { ok: true, answerCode: encodedAnswer, transport: 'p2p' };
     } catch (err) {
       teardownP2P();
-      return {
-        ok: false,
-        error: err && err.message ? err.message : 'Неверный офлайн-код хоста',
-      };
+      const msg = err && err.message ? err.message : 'Неверный офлайн-код хоста';
+      setState(STATES.ERROR, { error: msg });
+      return { ok: false, error: msg };
     }
   }
 
@@ -19646,8 +20585,7 @@ body.touch-active .hud-editor-panel {
     try {
       const answerDesc = await decodeSignal(answerCode);
       stopNtfyPolling();
-      session.statusText = 'Устанавливаем прямое P2P-соединение...';
-      session.error = '';
+      setState(STATES.CONNECTING, { statusText: 'Устанавливаем прямое P2P-соединение...', error: '' });
       await p2pPc.setRemoteDescription(answerDesc);
       return { ok: true };
     } catch (err) {
@@ -19658,20 +20596,20 @@ body.touch-active .hud-editor-panel {
     }
   }
 
-  // === Existing LAN HTTP Co-op API (100% preserved) ===
+  // === LAN HTTP Co-op API ===
 
   async function fetchInfo(serverBase) {
     const base = normalizeServerBase(serverBase || getDefaultServerBase());
-    return fetchJson(base + '/api/coop/info', { method: 'GET' });
+    return fetchJson(base + '/api/coop/info', { method: 'GET' }, FETCH_TIMEOUT_MS, { trackTraffic: false });
   }
 
   async function discoverRooms(serverBase, force = false) {
     const base = normalizeServerBase(serverBase || getLocalOriginBase() || getDefaultServerBase());
     const url = base + '/api/coop/discover' + (force ? '?force=1' : '');
     const timeoutMs = force ? 5500 : 4500;
-    const res = await fetchJson(url, { method: 'GET' }, timeoutMs);
+    const res = await fetchJson(url, { method: 'GET' }, timeoutMs, { trackTraffic: false });
     if (res && res.status === 404) {
-      return fetchJson(base + '/api/coop/info', { method: 'GET' }, 3000);
+      return fetchJson(base + '/api/coop/info', { method: 'GET' }, 3000, { trackTraffic: false });
     }
     return res;
   }
@@ -19685,17 +20623,20 @@ body.touch-active .hud-editor-panel {
     return fetchJson(
       base + '/api/coop/resolve?code=' + encodeURIComponent(cleanCode),
       { method: 'GET' },
-      5000
+      5000,
+      { trackTraffic: false }
     );
   }
 
   async function joinRoomSmart(serverBase, code, guestName) {
     const cleanCode = String(code || '').replace(/\D+/g, '').trim();
     if (!cleanCode) {
+      setState(STATES.ERROR, { error: 'Введи 4-значный код комнаты' });
       return { ok: false, error: 'Введи 4-значный код комнаты' };
     }
 
     const triedBase = normalizeServerBase(serverBase || getDefaultServerBase());
+    lastConnParams = { transport: 'lan', role: 'guest', serverBase: triedBase, code: cleanCode, localName: guestName || 'Друг' };
     const directRes = await joinRoom(triedBase, cleanCode, guestName);
     if (directRes && (directRes.ok || directRes.status === 409)) {
       return directRes;
@@ -19707,7 +20648,6 @@ body.touch-active .hud-editor-panel {
       discoverRooms(discBase, true).catch(() => null),
     ]);
 
-    // 1. Instant hit from server-side LAN directory (/api/coop/resolve)
     if (resolved && resolved.reachable && typeof resolved.serverBase === 'string' && resolved.serverBase.trim()) {
       const resolvedBase = normalizeServerBase(resolved.serverBase);
       const joinRes = await joinRoom(resolvedBase, cleanCode, guestName);
@@ -19717,7 +20657,6 @@ body.touch-active .hud-editor-panel {
       return joinRes;
     }
 
-    // 2. Hit from active LAN /24 + UDP discovery
     const list = disc && Array.isArray(disc.rooms) ? disc.rooms : [];
     const match = list.find((r) => {
       if (!r || String(r.code) !== cleanCode) return false;
@@ -19734,48 +20673,63 @@ body.touch-active .hud-editor-panel {
       return joinRes;
     }
 
-    // 3. AP Isolation detected: room exists in directory, but router blocks direct phone-to-phone TCP
     if (resolved && resolved.found && resolved.apIsolated) {
       const hostIps = Array.isArray(resolved.hostIps) ? resolved.hostIps : [];
-      return {
-        ok: false,
-        apIsolated: true,
-        hostIps,
-        error:
-          'Комната #' +
-          cleanCode +
-          ' найдена (' +
-          hostIps.join(', ') +
-          '), но этот Wi-Fi блокирует прямую связь между телефонами (AP Isolation). Раздай точку доступа с телефона хоста — или играйте через вкладку «ЧЕРЕЗ ИНТЕРНЕТ (P2P)»!',
-      };
-    }
-
-    return {
-      ok: false,
-      error:
+      const errMsg =
         'Комната #' +
         cleanCode +
-        ' не найдена в твоей Wi-Fi сети. Проверь, что оба телефона в одном Wi-Fi / точке доступа, или укажи IP хоста вручную.',
-    };
+        ' найдена (' +
+        hostIps.join(', ') +
+        '), но этот Wi-Fi блокирует прямую связь между телефонами (AP Isolation). Раздай точку доступа с телефона хоста — или играйте через вкладку «ЧЕРЕЗ ИНТЕРНЕТ (P2P)»!';
+      setState(STATES.ERROR, { error: errMsg });
+      return { ok: false, apIsolated: true, hostIps, error: errMsg };
+    }
+
+    const notFoundMsg =
+      'Комната #' +
+      cleanCode +
+      ' не найдена в твоей Wi-Fi сети. Проверь, что оба телефона в одном Wi-Fi / точке доступа, или укажи IP хоста вручную.';
+    setState(STATES.ERROR, { error: notFoundMsg });
+    return { ok: false, error: notFoundMsg };
   }
 
   async function createRoom(serverBase, hostName) {
+    stopAllTimers();
     teardownP2P();
+    resetProtocolCounters();
+
     const base = normalizeServerBase(serverBase || getDefaultServerBase());
     setServerBase(base);
     const cleanName = String(hostName || 'Хост').trim() || 'Хост';
-    const data = await fetchJson(base + '/api/coop/create', {
-      method: 'POST',
-      headers: PLAIN_HEADERS,
-      body: JSON.stringify({ hostName: cleanName }),
-    });
+    const sessionToken = getSessionToken();
+
+    lastConnParams = { transport: 'lan', role: 'host', serverBase: base, localName: cleanName };
+    setState(STATES.CONNECTING, { statusText: 'Создаём комнату в Wi-Fi...' });
+
+    const myEpoch = syncEpoch;
+    const data = await fetchJson(
+      base + '/api/coop/create',
+      {
+        method: 'POST',
+        headers: PLAIN_HEADERS,
+        body: JSON.stringify({ hostName: cleanName, sessionToken }),
+      },
+      FETCH_TIMEOUT_MS,
+      { measureRtt: true }
+    );
+
+    if (myEpoch !== syncEpoch) return data;
+
     if (data && data.ok && data.code) {
+      if (data.sessionToken) persistSessionToken(String(data.sessionToken));
       session = {
         active: true,
+        state: STATES.IN_LOBBY,
         transport: 'lan',
         role: 'host',
         code: String(data.code),
         serverBase: base,
+        sessionToken: getSessionToken(),
         localName: cleanName,
         localPlayerId: 'p1',
         playersCount: 1,
@@ -19788,26 +20742,40 @@ body.touch-active .hud-editor-panel {
         statusText: 'Комната создана в LAN',
         error: '',
       };
-      syncAccum = SYNC_INTERVAL_LAN;
-      inFlight = false;
-      lastSentMapVersion = -1;
-      lastRecvMapVersion = -1;
-      pendingImmediateHostSync = false;
-      pendingImmediateState = null;
-      pendingImmediateSfx = null;
+      lastConnParams = {
+        transport: 'lan',
+        role: 'host',
+        serverBase: base,
+        code: session.code,
+        localName: cleanName,
+      };
+      lastSuccessMs = nowPerf();
+      setState(STATES.IN_LOBBY, { statusText: 'Комната создана в LAN', error: '' });
+      startSessionLoops();
+      ensureGlobalLifecycleListeners();
+    } else {
+      const errMsg = (data && data.error) || 'Не удалось создать комнату';
+      setState(STATES.ERROR, { error: errMsg });
     }
     return data;
   }
 
-  async function joinRoom(serverBase, code, guestName) {
-    teardownP2P();
+  async function joinRoom(serverBase, code, guestName, opts = {}) {
+    const isReconnect = Boolean(opts.isReconnect);
+    if (!isReconnect) {
+      stopAllTimers();
+      teardownP2P();
+    }
+
     const base = normalizeServerBase(serverBase || getDefaultServerBase());
     setServerBase(base);
     const cleanCode = String(code || '').trim();
     const cleanName = String(guestName || 'Гость').trim() || 'Гость';
     const clientId = getClientId();
+    const sessionToken = getSessionToken();
 
     if (
+      !isReconnect &&
       session.active &&
       session.role === 'guest' &&
       session.transport === 'lan' &&
@@ -19828,30 +20796,63 @@ body.touch-active .hud-editor-panel {
             role: 'guest',
             playerId: prevPid,
             clientId,
+            sessionToken,
           }),
         },
-        1200
+        1200,
+        { trackTraffic: false }
       ).catch(() => {});
     }
 
-    const data = await fetchJson(base + '/api/coop/join', {
-      method: 'POST',
-      headers: PLAIN_HEADERS,
-      body: JSON.stringify({
+    if (!isReconnect) {
+      resetProtocolCounters();
+      lastConnParams = {
+        transport: 'lan',
+        role: 'guest',
+        serverBase: base,
         code: cleanCode,
-        guestName: cleanName,
-        skinId: getLocalEquippedSkinId(),
-        clientId,
-      }),
-    });
+        localName: cleanName,
+      };
+      setState(STATES.CONNECTING, { statusText: 'Подключаемся к комнате #' + cleanCode + '...' });
+    }
+
+    const myEpoch = syncEpoch;
+    const reqPayload = {
+      code: cleanCode,
+      guestName: cleanName,
+      skinId: getLocalEquippedSkinId(),
+      clientId,
+      sessionToken,
+    };
+    if (opts.preferredPlayerId) {
+      reqPayload.preferredPlayerId = String(opts.preferredPlayerId);
+    }
+
+    const data = await fetchJson(
+      base + '/api/coop/join',
+      {
+        method: 'POST',
+        headers: PLAIN_HEADERS,
+        body: JSON.stringify(reqPayload),
+      },
+      FETCH_TIMEOUT_MS,
+      { measureRtt: true }
+    );
+
+    if (myEpoch !== syncEpoch) return data;
+
     if (data && data.ok) {
+      if (data.sessionToken) persistSessionToken(String(data.sessionToken));
       const assignedId = String(data.playerId || 'p2');
+      const nextState = data.started ? STATES.MATCH_SYNCING : STATES.IN_LOBBY;
       session = {
         active: true,
+        state: nextState,
         transport: 'lan',
         role: 'guest',
         code: String(data.code || cleanCode),
         serverBase: base,
+        sessionToken: getSessionToken(),
         localName: cleanName,
         localPlayerId: assignedId,
         playersCount: Number(data.players) || 2,
@@ -19861,55 +20862,470 @@ body.touch-active .hud-editor-panel {
         partnerName: String(data.hostName || 'Хост'),
         partnerSkinId: '',
         started: Boolean(data.started),
-        statusText: 'Подключено по LAN',
+        statusText: data.started ? 'Синхронизация матча...' : 'Подключено по LAN',
         error: '',
       };
-      syncAccum = SYNC_INTERVAL_LAN;
-      inFlight = false;
-      lastSentMapVersion = -1;
+      lastConnParams = {
+        transport: 'lan',
+        role: 'guest',
+        serverBase: base,
+        code: session.code,
+        localName: cleanName,
+        playerId: assignedId,
+      };
+      lastSuccessMs = nowPerf();
+      disconnectStartedMs = 0;
+      consecutiveFailures = 0;
+      reconnectAttempts = 0;
       lastRecvMapVersion = -1;
-      pendingImmediateHostSync = false;
-      pendingImmediateState = null;
-      pendingImmediateSfx = null;
+      lastAppliedSnapSeq = 0;
+      forceFullMapNext = true;
+      if (latestState && latestState.coop) {
+        latestState.coop.lastSnapSeq = 0;
+        latestState.coop.forceMapRefresh = true;
+      }
+
+      setState(nextState, { statusText: session.statusText, error: '' });
+      startSessionLoops();
+      ensureGlobalLifecycleListeners();
+    } else if (!isReconnect) {
+      const errMsg = (data && data.error) || 'Не удалось войти в комнату';
+      setState(STATES.ERROR, { error: errMsg });
     }
     return data;
   }
 
-  function leaveRoom() {
-    const prev = session;
-    session = createEmptySession();
-    syncAccum = 0;
-    inFlight = false;
-    lastSentMapVersion = -1;
-    lastRecvMapVersion = -1;
-    pendingImmediateHostSync = false;
-    pendingImmediateState = null;
-    pendingImmediateSfx = null;
-
-    teardownP2P();
-
-    if (prev.active && prev.transport === 'lan' && prev.code && prev.serverBase) {
-      void fetchJson(prev.serverBase + '/api/coop/leave', {
+  function sendBeaconLeave(prev) {
+    if (!prev || !prev.active || prev.transport !== 'lan' || !prev.code || !prev.serverBase) return;
+    const url = prev.serverBase + '/api/coop/leave';
+    const bodyStr = JSON.stringify({
+      code: prev.code,
+      role: prev.role,
+      playerId: prev.localPlayerId || (prev.role === 'host' ? 'p1' : 'p2'),
+      clientId: getClientId(),
+      sessionToken: prev.sessionToken || getSessionToken(),
+    });
+    try {
+      if (typeof navigator !== 'undefined' && typeof navigator.sendBeacon === 'function') {
+        const blob = new Blob([bodyStr], { type: 'text/plain; charset=utf-8' });
+        if (navigator.sendBeacon(url, blob)) return;
+      }
+    } catch {
+      // Fallback to keepalive fetch
+    }
+    try {
+      void fetch(url, {
         method: 'POST',
         headers: PLAIN_HEADERS,
-        body: JSON.stringify({
-          code: prev.code,
-          role: prev.role,
-          playerId: prev.localPlayerId || (prev.role === 'host' ? 'p1' : 'p2'),
-          clientId: getClientId(),
-        }),
+        body: bodyStr,
+        keepalive: true,
       }).catch(() => {});
+    } catch {
+      // Ignore unload fetch failure
     }
+  }
+
+  function leaveRoom() {
+    const prev = session;
+    stopAllTimers();
+    resetProtocolCounters();
+    session = createEmptySession();
+    teardownP2P();
+    setState(STATES.DISCONNECTED, { statusText: '', error: '' });
+
+    if (prev.active && prev.transport === 'lan' && prev.code && prev.serverBase) {
+      void fetchJson(
+        prev.serverBase + '/api/coop/leave',
+        {
+          method: 'POST',
+          headers: PLAIN_HEADERS,
+          body: JSON.stringify({
+            code: prev.code,
+            role: prev.role,
+            playerId: prev.localPlayerId || (prev.role === 'host' ? 'p1' : 'p2'),
+            clientId: getClientId(),
+            sessionToken: prev.sessionToken || getSessionToken(),
+          }),
+        },
+        1500,
+        { trackTraffic: false }
+      ).catch(() => {});
+    }
+  }
+
+  function destroy() {
+    leaveRoom();
+    stateListeners.clear();
+    unbindGlobalLifecycleListeners();
   }
 
   function getSession() {
     return {
       ...session,
+      state: connState,
       guests: Array.isArray(session.guests) ? session.guests.map((g) => ({ ...g })) : [],
     };
   }
 
-  // === Compact Snapshot Serialization ===
+  // === Heartbeat, Dead Detection (<= 10s), & Exponential Backoff Reconnect ===
+
+  function enterReconnecting(reasonText) {
+    if (!session.active) return;
+    if (connState === STATES.ERROR || connState === STATES.DISCONNECTED) return;
+    const now = nowPerf();
+    if (!disconnectStartedMs) {
+      disconnectStartedMs = now;
+    }
+    const elapsed = now - disconnectStartedMs;
+    if (elapsed >= DEAD_TIMEOUT_MS) {
+      const deadMsg = 'Соединение потеряно (таймаут 10 сек). Нажми «Повторить».';
+      setState(STATES.ERROR, { error: deadMsg, statusText: deadMsg });
+      if (latestState && latestState.coop) {
+        latestState.coop.hostAlive = false;
+        latestState.coop.error = deadMsg;
+      }
+      return;
+    }
+
+    const msg = reasonText || 'Переподключение...';
+    setState(STATES.RECONNECTING, { statusText: msg, error: msg });
+    if (reconnectTimer === null) {
+      scheduleReconnectAttempt();
+    }
+  }
+
+  function scheduleReconnectAttempt(immediate = false) {
+    if (reconnectTimer !== null) {
+      clearTimeout(reconnectTimer);
+      reconnectTimer = null;
+    }
+    if (!session.active || session.transport !== 'lan') return;
+    if (connState !== STATES.RECONNECTING) return;
+
+    const now = nowPerf();
+    const elapsed = disconnectStartedMs ? now - disconnectStartedMs : 0;
+    if (elapsed >= DEAD_TIMEOUT_MS) {
+      const deadMsg = 'Соединение потеряно (таймаут 10 сек). Нажми «Повторить».';
+      setState(STATES.ERROR, { error: deadMsg, statusText: deadMsg });
+      if (latestState && latestState.coop) {
+        latestState.coop.hostAlive = false;
+        latestState.coop.error = deadMsg;
+      }
+      return;
+    }
+
+    const baseDelay = immediate
+      ? 50
+      : BACKOFF_SCHEDULE_MS[Math.min(reconnectAttempts, BACKOFF_SCHEDULE_MS.length - 1)];
+    const jitter = immediate ? 0 : Math.round(baseDelay * (Math.random() * 0.15));
+    const remainingBudget = Math.max(50, DEAD_TIMEOUT_MS - elapsed);
+    const delay = Math.min(baseDelay + jitter, remainingBudget);
+
+    const myEpoch = syncEpoch;
+    reconnectTimer = setTimeout(() => {
+      reconnectTimer = null;
+      if (myEpoch !== syncEpoch || !session.active || connState !== STATES.RECONNECTING) return;
+      void performReconnectAttempt(myEpoch);
+    }, delay);
+  }
+
+  async function performReconnectAttempt(myEpoch) {
+    if (myEpoch !== syncEpoch || !session.active || session.transport !== 'lan') return;
+    reconnectAttempts++;
+    setState(STATES.RECONNECTING, {
+      statusText: `Переподключение к #${session.code} (попытка ${reconnectAttempts})...`,
+      error: session.error || 'Потеряна связь с сервером',
+      forceNotify: true,
+    });
+
+    if (session.role === 'guest') {
+      const res = await joinRoom(session.serverBase, session.code, session.localName || 'Друг', {
+        isReconnect: true,
+        preferredPlayerId: session.localPlayerId,
+      });
+      if (myEpoch !== syncEpoch) return;
+
+      if (res && res.ok) {
+        // Trigger immediate full snapshot + map sync right after rejoining
+        lastSyncSentMs = 0;
+        pumpLanSync(latestState, latestInput, latestSfx);
+        return;
+      }
+      if (res && res.status === 404) {
+        const msg = 'Комната #' + session.code + ' была закрыта хостом';
+        setState(STATES.ERROR, { error: msg, statusText: msg });
+        return;
+      }
+      if (res && res.status === 409) {
+        const msg = 'Слот занят: комната уже заполнена (4/4)';
+        setState(STATES.ERROR, { error: msg, statusText: msg });
+        return;
+      }
+      // Transient failure -> check 10s deadline & schedule next backoff
+      scheduleReconnectAttempt(false);
+      return;
+    }
+
+    if (session.role === 'host') {
+      const pingRes = await fetchJson(
+        session.serverBase + '/api/coop/ping',
+        {
+          method: 'POST',
+          headers: PLAIN_HEADERS,
+          body: JSON.stringify({
+            code: session.code,
+            role: 'host',
+            playerId: 'p1',
+            clientId: getClientId(),
+            sessionToken: session.sessionToken || getSessionToken(),
+            clientTime: Date.now(),
+          }),
+        },
+        FETCH_TIMEOUT_MS,
+        { measureRtt: true }
+      );
+      if (myEpoch !== syncEpoch) return;
+
+      if (pingRes && pingRes.ok && pingRes.roomAlive) {
+        lastSuccessMs = nowPerf();
+        disconnectStartedMs = 0;
+        consecutiveFailures = 0;
+        reconnectAttempts = 0;
+        lastSentMapVersion = -1;
+        forceFullGrainsNext = true;
+        setState(session.started ? STATES.IN_GAME : STATES.IN_LOBBY, {
+          statusText: 'Связь с сервером восстановлена',
+          error: '',
+        });
+        sendHostSyncNow(latestState, latestSfx);
+        return;
+      }
+      if (pingRes && pingRes.ok && pingRes.roomAlive === false) {
+        const msg = 'Комната истекла на сервере. Создай новую комнату.';
+        setState(STATES.ERROR, { error: msg, statusText: msg });
+        return;
+      }
+      scheduleReconnectAttempt(false);
+    }
+  }
+
+  async function sendHeartbeat() {
+    if (!session.active) return;
+    if (connState === STATES.ERROR || connState === STATES.DISCONNECTED) return;
+
+    if (session.transport === 'p2p') {
+      if (p2pDc && p2pDc.readyState === 'open') {
+        sendP2PJson({ type: 'ping', t: Date.now(), seq: ++p2pPingSeq }, true);
+        const silence = p2pLastPeerRecvMs ? nowPerf() - p2pLastPeerRecvMs : 0;
+        if (silence > 9500) {
+          const msg = 'Нет ответа от игрока более 9.5 сек (P2P)';
+          setState(STATES.ERROR, { error: msg, statusText: msg });
+        }
+      }
+      return;
+    }
+
+    if (session.transport !== 'lan' || !session.code || !session.serverBase) return;
+    if (connState === STATES.RECONNECTING) return;
+
+    const myEpoch = syncEpoch;
+    const res = await fetchJson(
+      session.serverBase + '/api/coop/ping',
+      {
+        method: 'POST',
+        headers: PLAIN_HEADERS,
+        body: JSON.stringify({
+          code: session.code,
+          role: session.role,
+          playerId: session.localPlayerId,
+          clientId: getClientId(),
+          sessionToken: session.sessionToken || getSessionToken(),
+          clientTime: Date.now(),
+        }),
+      },
+      FETCH_TIMEOUT_MS,
+      { measureRtt: true, droppable: true }
+    );
+
+    if (myEpoch !== syncEpoch || !session.active) return;
+
+    if (!res || res.ok === false) {
+      if (res && res.packetDropped) {
+        consecutiveFailures++;
+      } else {
+        consecutiveFailures++;
+        recordError((res && res.error) || 'Таймаут heartbeat');
+      }
+      if (consecutiveFailures >= 3 || nowPerf() - lastSuccessMs >= RECONNECT_TRIGGER_MS) {
+        enterReconnecting((res && res.error) || 'Нет связи с сервером');
+      }
+      return;
+    }
+
+    lastSuccessMs = nowPerf();
+    consecutiveFailures = 0;
+
+    if (res.roomAlive === false || res.error === 'room_closed') {
+      const msg = 'Хост закрыл комнату';
+      session.partnerConnected = false;
+      setState(STATES.ERROR, { error: msg, statusText: msg });
+      if (latestState && latestState.coop) {
+        latestState.coop.hostAlive = false;
+        latestState.coop.partnerConnected = false;
+        latestState.coop.error = msg;
+      }
+      return;
+    }
+
+    if (session.role === 'guest' && res.hostAlive === false) {
+      const msg = 'Хост перестал отвечать';
+      setState(STATES.RECONNECTING, { error: msg, statusText: msg });
+      enterReconnecting(msg);
+      return;
+    }
+
+    if (session.role === 'guest' && res.slotActive === false) {
+      enterReconnecting('Восстановление слота игрока...');
+    }
+  }
+
+  function onBackgroundTick() {
+    if (!session.active) return;
+    if (connState === STATES.ERROR || connState === STATES.DISCONNECTED) return;
+
+    const now = nowPerf();
+    if (connState === STATES.RECONNECTING) {
+      if (disconnectStartedMs && now - disconnectStartedMs >= DEAD_TIMEOUT_MS) {
+        const deadMsg = 'Соединение потеряно (таймаут 10 сек). Нажми «Повторить».';
+        setState(STATES.ERROR, { error: deadMsg, statusText: deadMsg });
+        if (latestState && latestState.coop) {
+          latestState.coop.hostAlive = false;
+          latestState.coop.error = deadMsg;
+        }
+      }
+      return;
+    }
+
+    // If rAF was throttled/paused, keep LAN sync ticking at least every 250ms
+    if (session.transport === 'lan' && !inFlight && now - lastSyncSentMs >= 250) {
+      pumpLanSync(latestState, latestInput, latestSfx);
+    }
+
+    // Detect silent stall even between heartbeat intervals
+    if (lastSuccessMs > 0 && now - lastSuccessMs >= RECONNECT_TRIGGER_MS + 1500) {
+      enterReconnecting('Ожидание ответа сервера...');
+    }
+  }
+
+  async function retryConnection() {
+    if (!lastConnParams) {
+      return { ok: false, error: 'Нет сохранённых параметров подключения' };
+    }
+    const p = { ...lastConnParams };
+    if (p.transport === 'lan') {
+      if (p.role === 'host') {
+        return createRoom(p.serverBase, p.localName || 'Хост');
+      }
+      return joinRoom(p.serverBase, p.code, p.localName || 'Друг', {
+        preferredPlayerId: p.playerId,
+      });
+    }
+    if (p.transport === 'p2p') {
+      if (p.role === 'host') {
+        return createP2PRoom(p.localName || 'Хост');
+      }
+      if (p.code) {
+        return joinP2PRoom(p.code, p.localName || 'Друг');
+      }
+    }
+    return { ok: false, error: 'Невозможно повторить подключение' };
+  }
+
+  function handleAppResume() {
+    if (!session.active) return;
+    if (connState === STATES.RECONNECTING) {
+      scheduleReconnectAttempt(true);
+      return;
+    }
+    if (connState === STATES.IN_GAME || connState === STATES.IN_LOBBY || connState === STATES.MATCH_SYNCING) {
+      void sendHeartbeat();
+      if (session.transport === 'lan') {
+        forceFullMapNext = session.role === 'guest';
+        forceFullGrainsNext = session.role === 'host';
+        lastSyncSentMs = 0;
+        pumpLanSync(latestState, latestInput, latestSfx);
+      }
+    }
+  }
+
+  function ensureGlobalLifecycleListeners() {
+    if (globalLifecycleBound || typeof window === 'undefined') return;
+    globalLifecycleBound = true;
+
+    boundVisibilityHandler = () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
+        handleAppResume();
+      }
+    };
+    boundOnlineHandler = () => {
+      handleAppResume();
+    };
+    boundOfflineHandler = () => {
+      if (session.active && connState !== STATES.DISCONNECTED) {
+        enterReconnecting('Устройство оффлайн — ждём сеть...');
+      }
+    };
+    boundPageHideHandler = () => {
+      if (session.active) {
+        sendBeaconLeave(session);
+      }
+    };
+    boundBeforeUnloadHandler = () => {
+      if (session.active) {
+        sendBeaconLeave(session);
+      }
+    };
+
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', boundVisibilityHandler);
+      globalListenersCount++;
+    }
+    window.addEventListener('online', boundOnlineHandler);
+    window.addEventListener('offline', boundOfflineHandler);
+    window.addEventListener('pagehide', boundPageHideHandler);
+    window.addEventListener('beforeunload', boundBeforeUnloadHandler);
+    globalListenersCount += 4;
+
+    // Android WebView native pause/resume lifecycle hook
+    window.HRUM_COOP_LIFECYCLE = (phase) => {
+      if (phase === 'resume') {
+        handleAppResume();
+      } else if (phase === 'pause' && session.active && session.transport === 'lan') {
+        // Send one quick heartbeat before Android suspends WebView
+        void sendHeartbeat();
+      }
+    };
+  }
+
+  function unbindGlobalLifecycleListeners() {
+    if (!globalLifecycleBound || typeof window === 'undefined') return;
+    globalLifecycleBound = false;
+    if (typeof document !== 'undefined' && boundVisibilityHandler) {
+      document.removeEventListener('visibilitychange', boundVisibilityHandler);
+    }
+    if (boundOnlineHandler) window.removeEventListener('online', boundOnlineHandler);
+    if (boundOfflineHandler) window.removeEventListener('offline', boundOfflineHandler);
+    if (boundPageHideHandler) window.removeEventListener('pagehide', boundPageHideHandler);
+    if (boundBeforeUnloadHandler) window.removeEventListener('beforeunload', boundBeforeUnloadHandler);
+    boundVisibilityHandler = null;
+    boundOnlineHandler = null;
+    boundOfflineHandler = null;
+    boundPageHideHandler = null;
+    boundBeforeUnloadHandler = null;
+    globalListenersCount = 0;
+  }
+
+  // === Compact Snapshot Serialization with Delta Grains & SFX Ring ===
 
   function compactValue(val, depth = 0) {
     if (val === null || val === undefined) return val;
@@ -20052,6 +21468,19 @@ body.touch-active .hud-editor-panel {
     return out;
   }
 
+  function computeGrainsSignature(grains) {
+    if (!Array.isArray(grains) || grains.length === 0) return '0';
+    let count = 0;
+    let hash = 0;
+    for (let i = 0; i < grains.length; i++) {
+      const g = grains[i];
+      if (!g || g.collected) continue;
+      count++;
+      hash = (hash * 31 + (g.id || i) * 7 + Math.round(g.x || 0) + Math.round(g.y || 0)) | 0;
+    }
+    return count + ':' + hash;
+  }
+
   function compactGrains(grains) {
     if (!Array.isArray(grains) || grains.length === 0) return [];
     const out = [];
@@ -20082,9 +21511,20 @@ body.touch-active .hud-editor-panel {
     };
   }
 
-  function buildHostSnapshot(state) {
+  function buildHostSnapshot(state, seqOverride) {
+    const seq = typeof seqOverride === 'number' && seqOverride > 0 ? seqOverride : ++hostSnapSeq;
+
+    // Non-destructive SFX ring log (survives 10% packet loss & multi-guest)
+    let sfxLog = [];
+    if (state.coop && Array.isArray(state.coop.sfxLog)) {
+      const nowT = typeof state.time === 'number' ? state.time : 0;
+      sfxLog = state.coop.sfxLog
+        .filter((ev) => ev && (nowT === 0 || nowT - (ev.t || 0) <= 0.85))
+        .slice(-12)
+        .map((ev) => ({ id: ev.id, name: ev.name }));
+    }
     const sfxQueue =
-      state.coop && Array.isArray(state.coop.sfxQueue)
+      sfxLog.length === 0 && state.coop && Array.isArray(state.coop.sfxQueue)
         ? state.coop.sfxQueue.slice()
         : [];
     if (state.coop && Array.isArray(state.coop.sfxQueue)) {
@@ -20146,14 +21586,26 @@ body.touch-active .hud-editor-panel {
       p2 = compactHamster(state.partnerHamster, 'p2', session.partnerSkinId || 'frost');
     }
 
-    return {
+    // Delta grains: send full array only on change, forced keyframe, or every 10th snapshot (~300ms)
+    const gSig = computeGrainsSignature(state.grains);
+    let includeGrains = forceFullGrainsNext || seq % 10 === 0;
+    if (gSig !== lastSentGrainsSig) {
+      lastSentGrainsSig = gSig;
+      grainsVersion++;
+      includeGrains = true;
+    }
+    forceFullGrainsNext = false;
+
+    const snap = {
+      seq,
+      sentAt: Date.now(),
+      grainsVersion,
       players,
       p1,
       p2,
       rats: compactRats(state.rats),
       boss: compactValue(state.boss || null),
       mole: compactValue(state.mole || null),
-      grains: compactGrains(state.grains),
       slashes: compactValue(state.slashes || []),
       hamsterShots: compactValue(state.hamsterShots || []),
       enemySeedShots: compactValue(state.enemySeedShots || []),
@@ -20174,14 +21626,22 @@ body.touch-active .hud-editor-panel {
       bannerSubtext: state.bannerSubtext || '',
       bannerTimer: compactNum2(state.bannerTimer || 0),
       time: compactNum2(state.time || 0),
+      sfxLog,
       sfxQueue,
     };
+    if (includeGrains) {
+      snap.grains = compactGrains(state.grains);
+    }
+    return snap;
   }
 
   function buildGuestInput(localInput) {
     const skinId = getLocalEquippedSkinId();
+    const seq = ++guestInputSeq;
     if (!localInput) {
       return {
+        seq,
+        sentAt: Date.now(),
         up: false,
         down: false,
         left: false,
@@ -20191,13 +21651,23 @@ body.touch-active .hud-editor-panel {
         attack: false,
         shoot: false,
         dash: false,
+        attackSeq: actionCounters.attack,
+        shootSeq: actionCounters.shoot,
+        dashSeq: actionCounters.dash,
         facingAngle: 0,
         usingMouseAim: false,
         autoAim: false,
         skinId,
       };
     }
+
+    if (localInput.attackQueued) actionCounters.attack++;
+    if (localInput.shootQueued) actionCounters.shoot++;
+    if (localInput.dashQueued) actionCounters.dash++;
+
     const packed = {
+      seq,
+      sentAt: Date.now(),
       up: Boolean(localInput.up),
       down: Boolean(localInput.down),
       left: Boolean(localInput.left),
@@ -20207,6 +21677,9 @@ body.touch-active .hud-editor-panel {
       attack: Boolean(localInput.attack || localInput.attackQueued),
       shoot: Boolean(localInput.shoot || localInput.shootQueued),
       dash: Boolean(localInput.dash || localInput.dashQueued),
+      attackSeq: actionCounters.attack,
+      shootSeq: actionCounters.shoot,
+      dashSeq: actionCounters.dash,
       facingAngle: compactNum2(localInput.facingAngle || 0),
       usingMouseAim: Boolean(localInput.usingMouseAim),
       autoAim: Boolean(localInput.autoAim),
@@ -20218,89 +21691,21 @@ body.touch-active .hud-editor-panel {
     return packed;
   }
 
-  // === Unified Sync Tick (Supports both WebRTC P2P and LAN HTTP) ===
+  // === Unified Sync Tick & LAN Pump ===
 
-  function tickSync(state, localInput, dt, sfx) {
-    if (!session.active) return;
-    const safeDt = Number.isFinite(dt) ? Math.max(0, dt) : 0.016;
-
-    // --- WebRTC P2P transport ---
-    if (session.transport === 'p2p') {
-      p2pLatestState = state;
-      p2pLatestSfx = sfx;
-
-      // Flush any early map/snapshot received before tickSync attached state
-      if (state && typeof HRUM.applyCoopSnapshot === 'function') {
-        if (p2pPendingMap) {
-          const m = p2pPendingMap;
-          p2pPendingMap = null;
-          invokeApplyCoopSnapshot(state, m, sfx);
-        }
-        if (p2pPendingSnap) {
-          const sp = p2pPendingSnap;
-          p2pPendingSnap = null;
-          invokeApplyCoopSnapshot(state, sp, sfx);
-        }
-      }
-
-      if (!p2pDc || p2pDc.readyState !== 'open') return;
-
-      syncAccum += safeDt;
-      if (syncAccum < SYNC_INTERVAL_P2P) return;
-      syncAccum = 0;
-
-      if (session.role === 'host') {
-        const started = Boolean(
-          state && (state.screen === 'playing' || state.screen === 'gameover')
-        );
-        session.started = started;
-
-        const wave =
-          state && state.endless && typeof state.endless.wave === 'number'
-            ? Math.max(1, Math.floor(state.endless.wave))
-            : 1;
-
-        const mapVersion =
-          state && state.coop && typeof state.coop.mapVersion === 'number'
-            ? state.coop.mapVersion
-            : 0;
-
-        if (started && state && state.map && mapVersion > 0 && mapVersion !== lastSentMapVersion) {
-          if (sendP2PMapChunks(mapVersion, buildMapPayload(state.map))) {
-            lastSentMapVersion = mapVersion;
-          }
-        }
-
-        if (state) {
-          sendP2PJson({
-            type: 'snap',
-            started,
-            wave,
-            snapshot: started ? buildHostSnapshot(state) : null,
-          });
-        }
-        return;
-      }
-
-      if (session.role === 'guest') {
-        const guestInput = buildGuestInput(localInput);
-        sendP2PJson({
-          type: 'input',
-          guestName: session.localName || 'Друг',
-          skinId: guestInput.skinId,
-          input: guestInput,
-        });
-      }
+  function pumpLanSync(state, localInput, sfx) {
+    if (!session.active || session.transport !== 'lan') return;
+    if (!session.code || !session.serverBase) return;
+    if (connState === STATES.RECONNECTING || connState === STATES.ERROR || connState === STATES.DISCONNECTED) {
       return;
     }
+    if (inFlight) return;
 
-    // --- LAN HTTP transport (~30 Hz, zero OPTIONS preflight) ---
-    if (!session.code || !session.serverBase) return;
-    syncAccum += safeDt;
+    const now = nowPerf();
+    if (now - lastSyncSentMs < SYNC_INTERVAL_LAN_MS) return;
+    lastSyncSentMs = now;
 
-    if (inFlight || syncAccum < SYNC_INTERVAL_LAN) return;
-    syncAccum = 0;
-
+    const myEpoch = syncEpoch;
     const activeCode = session.code;
     const activeRole = session.role;
     const base = session.serverBase;
@@ -20310,6 +21715,9 @@ body.touch-active .hud-editor-panel {
         state && (state.screen === 'playing' || state.screen === 'gameover')
       );
       session.started = started;
+      if (started && connState === STATES.IN_LOBBY) {
+        setState(STATES.MATCH_SYNCING, { statusText: 'Запуск матча...' });
+      }
 
       const wave =
         state && state.endless && typeof state.endless.wave === 'number'
@@ -20325,25 +21733,34 @@ body.touch-active .hud-editor-panel {
         started && state && state.map && mapVersion > 0 && mapVersion !== lastSentMapVersion
       );
 
+      const seq = ++hostSnapSeq;
       const payload = {
         code: activeCode,
+        seq,
+        sentAt: Date.now(),
         started,
         wave,
         mapVersion,
-        snapshot: started && state ? buildHostSnapshot(state) : null,
+        snapshot: started && state ? buildHostSnapshot(state, seq) : null,
       };
       if (shouldSendMap) {
         payload.mapData = buildMapPayload(state.map);
       }
 
       inFlight = true;
-      void fetchJson(base + '/api/coop/host-sync', {
-        method: 'POST',
-        headers: PLAIN_HEADERS,
-        body: JSON.stringify(payload),
-      })
+      void fetchJson(
+        base + '/api/coop/host-sync',
+        {
+          method: 'POST',
+          headers: PLAIN_HEADERS,
+          body: JSON.stringify(payload),
+        },
+        FETCH_TIMEOUT_MS,
+        { measureRtt: true, droppable: true }
+      )
         .then((data) => {
           if (
+            myEpoch !== syncEpoch ||
             !session.active ||
             session.transport !== 'lan' ||
             session.code !== activeCode ||
@@ -20352,15 +21769,26 @@ body.touch-active .hud-editor-panel {
             return;
           }
           if (data && data.ok) {
+            lastSuccessMs = nowPerf();
+            consecutiveFailures = 0;
+            disconnectStartedMs = 0;
             session.error = '';
 
-            // Parse multi-guest slots (p2, p3, p4) with full fallback for legacy servers
+            if (started) {
+              if (connState !== STATES.IN_GAME) {
+                setState(STATES.IN_GAME, { statusText: 'В игре (Хост)', error: '' });
+              }
+            } else if (connState !== STATES.IN_LOBBY) {
+              setState(STATES.IN_LOBBY, { statusText: 'Комната активна', error: '' });
+            }
+
             let guestsList = [];
             if (Array.isArray(data.guests)) {
               guestsList = data.guests.map((g) => ({
                 playerId: String((g && g.playerId) || 'p2'),
                 name: String((g && g.name) || 'Игрок 2'),
                 skinId: String((g && g.skinId) || ''),
+                reconnecting: Boolean(g && g.reconnecting),
                 input: (g && g.input) || null,
               }));
             } else if (data.guestConnected) {
@@ -20372,10 +21800,16 @@ body.touch-active .hud-editor-panel {
                     (data.guestInput && typeof data.guestInput.skinId === 'string'
                       ? data.guestInput.skinId
                       : '') || '',
+                  reconnecting: false,
                   input: data.guestInput || null,
                 },
               ];
             }
+
+            if (guestsList.length > lastGuestCountSeen) {
+              forceFullGrainsNext = true;
+            }
+            lastGuestCountSeen = guestsList.length;
 
             const guestInputs = {};
             for (let i = 0; i < guestsList.length; i++) {
@@ -20413,14 +21847,26 @@ body.touch-active .hud-editor-panel {
                     : null;
               state.coop.error = '';
             }
-          } else if (data && data.error) {
-            session.error = String(data.error);
-            if (state && state.coop) {
-              state.coop.error = session.error;
+            if (Array.isArray(data.events)) {
+              dispatchRoomEvents(state, data.events, sfx);
+            }
+          } else {
+            if (data && data.status === 404) {
+              const msg = 'Комната закрыта на сервере';
+              setState(STATES.ERROR, { error: msg, statusText: msg });
+              return;
+            }
+            consecutiveFailures++;
+            if (data && data.error && !data.packetDropped) {
+              recordError(data.error);
+            }
+            if (consecutiveFailures >= 3 || nowPerf() - lastSuccessMs >= RECONNECT_TRIGGER_MS) {
+              enterReconnecting((data && data.error) || 'Потеряна связь с сервером');
             }
           }
         })
         .finally(() => {
+          if (myEpoch !== syncEpoch) return;
           inFlight = false;
           if (pendingImmediateHostSync) {
             const nextState = pendingImmediateState;
@@ -20429,8 +21875,8 @@ body.touch-active .hud-editor-panel {
             pendingImmediateState = null;
             pendingImmediateSfx = null;
             if (session.active && session.transport === 'lan' && session.role === 'host') {
-              syncAccum = SYNC_INTERVAL_LAN;
-              tickSync(nextState, null, SYNC_INTERVAL_LAN, nextSfx);
+              lastSyncSentMs = 0;
+              pumpLanSync(nextState, null, nextSfx);
             }
           }
         });
@@ -20439,24 +21885,35 @@ body.touch-active .hud-editor-panel {
 
     if (activeRole === 'guest') {
       const localSkin = getLocalEquippedSkinId();
+      const packedInput = buildGuestInput(localInput);
       const payload = {
         code: activeCode,
+        seq: packedInput.seq,
+        sentAt: packedInput.sentAt,
         playerId: session.localPlayerId || 'p2',
         guestName: session.localName || 'Игрок 2',
         skinId: localSkin,
         clientId: getClientId(),
+        sessionToken: session.sessionToken || getSessionToken(),
         lastMapVersion: lastRecvMapVersion,
-        input: buildGuestInput(localInput),
+        forceFullMap: forceFullMapNext,
+        input: packedInput,
       };
 
       inFlight = true;
-      void fetchJson(base + '/api/coop/guest-sync', {
-        method: 'POST',
-        headers: PLAIN_HEADERS,
-        body: JSON.stringify(payload),
-      })
+      void fetchJson(
+        base + '/api/coop/guest-sync',
+        {
+          method: 'POST',
+          headers: PLAIN_HEADERS,
+          body: JSON.stringify(payload),
+        },
+        FETCH_TIMEOUT_MS,
+        { measureRtt: true, droppable: true }
+      )
         .then((data) => {
           if (
+            myEpoch !== syncEpoch ||
             !session.active ||
             session.transport !== 'lan' ||
             session.code !== activeCode ||
@@ -20465,20 +21922,32 @@ body.touch-active .hud-editor-panel {
             return;
           }
           if (!data || data.ok === false) {
-            session.error = (data && data.error) || 'Нет связи с хостом';
-            if (state && state.coop) {
-              state.coop.error = session.error;
+            if (data && data.slotLost) {
+              enterReconnecting('Слот потерян — переподключаемся...');
+              return;
+            }
+            consecutiveFailures++;
+            if (data && data.error && !data.packetDropped) {
+              recordError(data.error);
+            }
+            if (consecutiveFailures >= 3 || nowPerf() - lastSuccessMs >= RECONNECT_TRIGGER_MS) {
+              enterReconnecting((data && data.error) || 'Нет связи с хостом');
             }
             return;
           }
 
+          lastSuccessMs = nowPerf();
+          consecutiveFailures = 0;
+          disconnectStartedMs = 0;
+
           if (data.hostAlive === false || data.error === 'room_closed') {
-            session.error = 'Хост закрыл комнату';
+            const msg = 'Хост закрыл комнату';
             session.partnerConnected = false;
+            setState(STATES.ERROR, { error: msg, statusText: msg });
             if (state && state.coop) {
               state.coop.partnerConnected = false;
               state.coop.hostAlive = false;
-              state.coop.error = session.error;
+              state.coop.error = msg;
             }
             return;
           }
@@ -20506,42 +21975,206 @@ body.touch-active .hud-editor-panel {
             state.coop.error = '';
           }
 
+          if (Array.isArray(data.events)) {
+            dispatchRoomEvents(state, data.events, sfx);
+          }
+
+          if (session.started && connState === STATES.IN_LOBBY) {
+            setState(STATES.MATCH_SYNCING, { statusText: 'Синхронизация матча...' });
+          }
+
           if ((data.started === true || session.started === true) && (data.mapData || data.snapshot)) {
-            if (data.mapData && typeof data.mapVersion === 'number') {
-              lastRecvMapVersion = data.mapVersion;
+            const snapSeq = Number(
+              (data.snapshot && data.snapshot.seq) || data.snapshotSeq || 0
+            );
+            const hasNewMap = Boolean(data.mapData);
+
+            if (snapSeq > 0 && snapSeq < lastAppliedSnapSeq && !hasNewMap) {
+              droppedOutOfOrder++;
+              return;
             }
-            if (typeof HRUM.applyCoopSnapshot === 'function') {
-              invokeApplyCoopSnapshot(state, data, sfx);
+
+            if (hasNewMap && typeof data.mapVersion === 'number') {
+              if (data.mapVersion >= lastRecvMapVersion || forceFullMapNext) {
+                lastRecvMapVersion = data.mapVersion;
+                forceFullMapNext = false;
+              }
             }
+
+            const shouldApply = hasNewMap || snapSeq === 0 || snapSeq > lastAppliedSnapSeq;
+            if (shouldApply) {
+              if (snapSeq > lastAppliedSnapSeq) {
+                lastAppliedSnapSeq = snapSeq;
+              }
+              if (typeof HRUM.applyCoopSnapshot === 'function') {
+                invokeApplyCoopSnapshot(state, data, sfx);
+              }
+            }
+
+            if (lastRecvMapVersion > 0 && (state && state.map)) {
+              if (connState !== STATES.IN_GAME) {
+                setState(STATES.IN_GAME, { statusText: 'В игре', error: '' });
+              }
+            }
+          } else if (!session.started && connState !== STATES.IN_LOBBY) {
+            setState(STATES.IN_LOBBY, { statusText: 'В лобби — ждём хоста', error: '' });
           }
         })
         .finally(() => {
+          if (myEpoch !== syncEpoch) return;
           inFlight = false;
         });
     }
   }
 
+  function tickSync(state, localInput, dt, sfx) {
+    latestState = state;
+    latestInput = localInput;
+    latestSfx = sfx;
+
+    if (!session.active) return;
+
+    // --- WebRTC P2P transport ---
+    if (session.transport === 'p2p') {
+      if (state && typeof HRUM.applyCoopSnapshot === 'function') {
+        if (p2pPendingMap) {
+          const m = p2pPendingMap;
+          p2pPendingMap = null;
+          invokeApplyCoopSnapshot(state, m, sfx);
+        }
+        if (p2pPendingSnap) {
+          const sp = p2pPendingSnap;
+          p2pPendingSnap = null;
+          invokeApplyCoopSnapshot(state, sp, sfx);
+        }
+      }
+
+      if (!p2pDc || p2pDc.readyState !== 'open') return;
+      const now = nowPerf();
+      if (now - lastSyncSentMs < SYNC_INTERVAL_P2P_MS) return;
+      lastSyncSentMs = now;
+
+      if (session.role === 'host') {
+        const started = Boolean(
+          state && (state.screen === 'playing' || state.screen === 'gameover')
+        );
+        session.started = started;
+        if (started && connState !== STATES.IN_GAME) {
+          setState(STATES.IN_GAME, { statusText: 'В игре (P2P Хост)', error: '' });
+        }
+
+        const wave =
+          state && state.endless && typeof state.endless.wave === 'number'
+            ? Math.max(1, Math.floor(state.endless.wave))
+            : 1;
+
+        const mapVersion =
+          state && state.coop && typeof state.coop.mapVersion === 'number'
+            ? state.coop.mapVersion
+            : 0;
+
+        if (started && state && state.map && mapVersion > 0 && mapVersion !== lastSentMapVersion) {
+          if (sendP2PMapChunks(mapVersion, buildMapPayload(state.map))) {
+            lastSentMapVersion = mapVersion;
+          }
+        }
+
+        if (state) {
+          const seq = ++hostSnapSeq;
+          sendP2PJson({
+            type: 'snap',
+            seq,
+            started,
+            wave,
+            snapshot: started ? buildHostSnapshot(state, seq) : null,
+          });
+        }
+        return;
+      }
+
+      if (session.role === 'guest') {
+        const guestInput = buildGuestInput(localInput);
+        sendP2PJson({
+          type: 'input',
+          seq: guestInput.seq,
+          guestName: session.localName || 'Друг',
+          skinId: guestInput.skinId,
+          input: guestInput,
+        });
+      }
+      return;
+    }
+
+    // --- LAN HTTP transport ---
+    pumpLanSync(state, localInput, sfx);
+  }
+
   function sendHostSyncNow(state, sfx) {
+    latestState = state || latestState;
+    latestSfx = sfx || latestSfx;
     if (!session.active || session.transport !== 'lan' || session.role !== 'host') {
       return;
     }
-    syncAccum = SYNC_INTERVAL_LAN;
     lastSentMapVersion = -1;
+    forceFullGrainsNext = true;
+    lastSyncSentMs = 0;
     if (inFlight) {
       pendingImmediateHostSync = true;
-      pendingImmediateState = state;
-      pendingImmediateSfx = sfx;
+      pendingImmediateState = latestState;
+      pendingImmediateSfx = latestSfx;
       return;
     }
-    tickSync(state, null, SYNC_INTERVAL_LAN, sfx);
+    pumpLanSync(latestState, null, latestSfx);
+  }
+
+  function getDiagnostics() {
+    const now = nowPerf();
+    pruneWindow(txTimestamps, now);
+    pruneWindow(rxTimestamps, now);
+    return {
+      state: connState,
+      pingMs,
+      lastRttMs,
+      roomCode: session.code || '',
+      role: session.role || '',
+      playerId: session.localPlayerId || '',
+      transport: session.transport || '',
+      playersCount: session.playersCount || 0,
+      txPerSec: txTimestamps.length,
+      rxPerSec: rxTimestamps.length,
+      txTotal,
+      rxTotal,
+      droppedOutOfOrder,
+      reconnectAttempts,
+      lastError,
+      lastErrorAt,
+      lastErrorTimeStr: formatTimeHHMMSS(lastErrorAt),
+      activeListeners: stateListeners.size,
+      activeTimers: countActiveTimers(),
+      windowListenersBound: globalListenersCount,
+      inFlight,
+      syncEpoch,
+      lastAppliedSnapSeq,
+      hostSnapSeq,
+      guestInputSeq,
+    };
   }
 
   HRUM.COOP = {
+    STATES,
+    getState,
+    onStateChange,
+    getDiagnostics,
+    retryConnection,
+    handleAppResume,
+    destroy,
+    setIceServers,
     // LAN HTTP API
     getLocalOriginBase,
     getDefaultServerBase,
     setServerBase,
     getClientId,
+    getSessionToken,
     fetchInfo,
     discoverRooms,
     resolveRoomByCode,
@@ -20552,16 +22185,17 @@ body.touch-active .hud-editor-panel {
     getSession,
     tickSync,
     sendHostSyncNow,
-    // WebRTC P2P API (Mode A: 4-digit code via server signal proxy / ntfy.sh)
+    // WebRTC P2P API
     createP2PRoom,
     joinP2PRoom,
-    // WebRTC P2P API (Mode B: fully offline copy/paste codes)
     createP2POfflineOffer,
     acceptP2POfflineOffer,
     acceptP2POfflineAnswer,
-    // Signal codec utilities (exported for QA & diagnostics)
+    // Signal codec & test/diagnostic hooks
     encodeSignal,
     decodeSignal,
+    _setNetFault,
+    _getNetFault,
     _compactNum1: compactNum1,
     _buildHostSnapshot: buildHostSnapshot,
   };
@@ -21500,8 +23134,11 @@ body.touch-active .hud-editor-panel {
   /* ==================== СУЩНОСТИ (Y-СОРТИРОВКА) ==================== */
 
   function drawGrainEntity(ctx, grain, time) {
+    if (!grain || !Number.isFinite(grain.x) || !Number.isFinite(grain.y)) return;
     const sprite = SPRITES.grains[grain.kind] || SPRITES.grains.sunflower;
-    const bob = Math.round(Math.sin(time * 4.2 + grain.bobPhase) * 3);
+    const bobPhase = Number.isFinite(grain.bobPhase) ? grain.bobPhase : (grain.id || 0) * 1.37;
+    const safeTime = Number.isFinite(time) ? time : 0;
+    const bob = Math.round(Math.sin(safeTime * 4.2 + bobPhase) * 3);
     const x = Math.round(grain.x);
     const y = Math.round(grain.y);
     const meta = GRAIN_META[grain.kind];
@@ -21509,7 +23146,7 @@ body.touch-active .hud-editor-panel {
     drawPixelShadow(ctx, x, y + 7, grain.isBuff ? 11 : 8, grain.isBuff ? 5 : 4, 0.36);
 
     if (grain.isBuff && meta) {
-      const pulse = 0.5 + 0.5 * Math.sin(time * 5.6 + grain.bobPhase);
+      const pulse = 0.5 + 0.5 * Math.sin(safeTime * 5.6 + bobPhase);
       const haloR = 18 + Math.round(pulse * 6);
       const halo = ctx.createRadialGradient(x, y - 2 + bob, 2, x, y - 2 + bob, haloR);
       halo.addColorStop(0, `${meta.color}bb`);
@@ -21521,7 +23158,7 @@ body.touch-active .hud-editor-panel {
       ctx.fill();
 
       for (let i = 0; i < 4; i++) {
-        const a = time * 2.8 + grain.bobPhase + (i * Math.PI) / 2;
+        const a = safeTime * 2.8 + bobPhase + (i * Math.PI) / 2;
         const sx = Math.round(x + Math.cos(a) * 14);
         const sy = Math.round(y - 2 + bob + Math.sin(a) * 10);
         ctx.fillStyle = i % 2 === 0 ? '#ffffff' : meta.color;
@@ -23524,8 +25161,25 @@ body.touch-active .hud-editor-panel {
   const coopCodeInputEl = getEl('coop-code-input');
   const btnCoopJoinEl = getEl('btn-coop-join');
   const coopRoomsListEl = getEl('coop-rooms-list');
+  const coopLobbyMsgWrapEl = getEl('coop-lobby-msg-wrap');
   const coopLobbyMsgEl = getEl('coop-lobby-msg');
+  const btnCoopRetryEl = getEl('btn-coop-retry');
   const btnCoopBackEl = getEl('btn-coop-back');
+
+  const appVersionBadgeEl = getEl('app-version-badge');
+  const netStatusOverlayEl = getEl('net-status-overlay');
+  const netStatusTitleEl = getEl('net-status-title');
+  const netStatusTextEl = getEl('net-status-text');
+  const btnNetRetryEl = getEl('btn-net-retry');
+  const btnNetMenuEl = getEl('btn-net-menu');
+
+  const netDebugOverlayEl = getEl('net-debug-overlay');
+  const dbgNetStateEl = getEl('dbg-net-state');
+  const dbgNetPingEl = getEl('dbg-net-ping');
+  const dbgNetRoomEl = getEl('dbg-net-room');
+  const dbgNetRateEl = getEl('dbg-net-rate');
+  const dbgNetErrEl = getEl('dbg-net-err');
+  const btnDbgCloseEl = getEl('btn-dbg-close');
 
   const screenTitleEl = getEl('screen-title');
   const screenGameoverEl = getEl('screen-gameover');
@@ -24483,8 +26137,175 @@ body.touch-active .hud-editor-panel {
   let lastAutoDiscoverMs = 0;
   let coopDiscoverInFlight = false;
   let coopJoinInFlight = false;
+  let lobbyOpenEpoch = 0;
   let lastDiscoveredRooms = [];
   let cachedHostLanUrl = '';
+
+  const NET_DEBUG_STORAGE_KEY = 'hrum_net_debug';
+  let netDebugEnabled = false;
+  let lastDebugHudUpdateMs = 0;
+
+  try {
+    netDebugEnabled = window.localStorage?.getItem(NET_DEBUG_STORAGE_KEY) === '1';
+  } catch {
+    netDebugEnabled = false;
+  }
+
+  function setDebugOverlayVisible(enabled, persist = true) {
+    netDebugEnabled = Boolean(enabled);
+    netDebugOverlayEl.classList.toggle('hidden', !netDebugEnabled);
+    appVersionBadgeEl.classList.toggle('dbg-on', netDebugEnabled);
+    if (persist) {
+      try {
+        window.localStorage?.setItem(NET_DEBUG_STORAGE_KEY, netDebugEnabled ? '1' : '0');
+      } catch {
+        // Ignore storage errors
+      }
+    }
+    if (netDebugEnabled) {
+      updateNetDebugOverlay(performance.now(), true);
+    }
+  }
+
+  function toggleDebugOverlay() {
+    setDebugOverlayVisible(!netDebugEnabled, true);
+    return netDebugEnabled;
+  }
+
+  function updateNetDebugOverlay(nowMs, force = false) {
+    if (!netDebugEnabled || !HRUM.COOP?.getDiagnostics) return;
+    if (!force && nowMs - lastDebugHudUpdateMs < 250) return;
+    lastDebugHudUpdateMs = nowMs;
+
+    const d = HRUM.COOP.getDiagnostics();
+    const st = String(d.state || 'DISCONNECTED');
+    if (dbgNetStateEl.textContent !== st) {
+      dbgNetStateEl.textContent = st;
+      dbgNetStateEl.className = 'net-dbg-state state-' + st.toLowerCase();
+    }
+
+    const pingStr = typeof d.pingMs === 'number' ? `${d.pingMs} ms` : '-- ms';
+    if (dbgNetPingEl.textContent !== pingStr) {
+      dbgNetPingEl.textContent = pingStr;
+    }
+
+    const roomStr = d.roomCode
+      ? `#${d.roomCode} • ${d.role || '?'} (${d.playerId || '?'})`
+      : '—';
+    if (dbgNetRoomEl.textContent !== roomStr) {
+      dbgNetRoomEl.textContent = roomStr;
+    }
+
+    const rateStr = `TX ${d.txPerSec}/s • RX ${d.rxPerSec}/s` + (d.droppedOutOfOrder > 0 ? ` • drop:${d.droppedOutOfOrder}` : '');
+    if (dbgNetRateEl.textContent !== rateStr) {
+      dbgNetRateEl.textContent = rateStr;
+    }
+
+    const errStr = d.lastError
+      ? (d.lastErrorTimeStr ? `[${d.lastErrorTimeStr}] ` : '') + d.lastError
+      : 'нет';
+    if (dbgNetErrEl.textContent !== errStr) {
+      dbgNetErrEl.textContent = errStr;
+    }
+  }
+
+  function syncNetStatusOverlay(payload) {
+    const st = payload?.state || HRUM.COOP?.getState?.() || 'DISCONNECTED';
+    const isPlayingCoop = Boolean(state.screen === 'playing' && state.coop?.enabled);
+
+    if (!isPlayingCoop) {
+      netStatusOverlayEl.classList.add('hidden');
+      netStatusOverlayEl.classList.remove('mode-error');
+      return;
+    }
+
+    if (st === 'RECONNECTING') {
+      netStatusOverlayEl.classList.remove('hidden', 'mode-error');
+      netStatusTitleEl.textContent = 'ПЕРЕПОДКЛЮЧЕНИЕ...';
+      netStatusTextEl.textContent =
+        payload?.statusText || 'Восстанавливаем связь с комнатой...';
+      btnNetRetryEl.classList.add('hidden');
+      return;
+    }
+
+    if (st === 'ERROR') {
+      netStatusOverlayEl.classList.remove('hidden');
+      netStatusOverlayEl.classList.add('mode-error');
+      netStatusTitleEl.textContent = 'ОШИБКА СЕТИ';
+      netStatusTextEl.textContent =
+        payload?.error || 'Потеряна связь с комнатой. Нажми «Повторить».';
+      btnNetRetryEl.classList.remove('hidden');
+      return;
+    }
+
+    netStatusOverlayEl.classList.add('hidden');
+    netStatusOverlayEl.classList.remove('mode-error');
+  }
+
+  async function handleNetRetryAction() {
+    if (!HRUM.COOP?.retryConnection) return;
+    if (coopLobbyOpen) {
+      setCoopLobbyMsg('Повторяем подключение...', '', false);
+    } else {
+      netStatusTitleEl.textContent = 'ПОДКЛЮЧЕНИЕ...';
+      netStatusTextEl.textContent = 'Пробуем восстановить сессию...';
+      btnNetRetryEl.classList.add('hidden');
+    }
+
+    const data = await HRUM.COOP.retryConnection();
+    const sess = HRUM.COOP.getSession();
+
+    if (!data || !data.ok) {
+      const errMsg = (data && data.error) || 'Не удалось переподключиться';
+      if (coopLobbyOpen) {
+        setCoopLobbyMsg(errMsg, 'error', true);
+      } else {
+        syncNetStatusOverlay({ state: 'ERROR', error: errMsg });
+      }
+      return;
+    }
+
+    if (sess.role === 'guest') {
+      HRUM.startCoopEndlessGuest?.(
+        state,
+        sfx,
+        sess.code,
+        sess.partnerName || 'Хост',
+        sess.localPlayerId || data.playerId || 'p2'
+      );
+      if (data.started) {
+        enterLanGuestGame(sess);
+      } else if (coopLobbyOpen) {
+        state.screen = 'title';
+        setCoopLobbyMsg(`Вы в комнате #${sess.code}! Ждём старта хоста...`, 'ok', false);
+      }
+    } else if (sess.role === 'host') {
+      if (coopLobbyOpen) {
+        coopRoomCodeEl.textContent = String(sess.code);
+        coopHostBoxEl.classList.remove('hidden');
+        setCoopLobbyMsg(`Комната #${sess.code} создана!`, 'ok', false);
+      } else if (state.screen === 'playing') {
+        HRUM.COOP.sendHostSyncNow?.(state, sfx);
+      }
+    }
+    syncNetStatusOverlay({ state: HRUM.COOP.getState() });
+  }
+
+  if (HRUM.COOP) {
+    HRUM.COOP.setDebugOverlay = (enabled) => setDebugOverlayVisible(enabled, true);
+    HRUM.COOP.toggleDebugOverlay = toggleDebugOverlay;
+    HRUM.COOP.isDebugOverlayEnabled = () => netDebugEnabled;
+    // Subscribe ONCE for lifetime of app (zero listener growth across cycles)
+    HRUM.COOP.onStateChange((ev) => {
+      syncNetStatusOverlay(ev);
+      if (coopLobbyOpen && ev.state === 'ERROR' && ev.error) {
+        setCoopLobbyMsg(ev.error, 'error', true);
+      }
+      if (netDebugEnabled) {
+        updateNetDebugOverlay(performance.now(), true);
+      }
+    });
+  }
 
   async function copyTextSafe(text) {
     const clean = String(text || '').trim();
@@ -24533,17 +26354,19 @@ body.touch-active .hud-editor-panel {
     return { ok: copied, method: copied ? 'copy' : 'none' };
   }
 
-  function setCoopLobbyMsg(text, kind = '') {
+  function setCoopLobbyMsg(text, kind = '', showRetry = false) {
     if (!text) {
       coopLobbyMsgEl.textContent = '';
-      coopLobbyMsgEl.classList.add('hidden');
+      coopLobbyMsgWrapEl.classList.add('hidden');
       coopLobbyMsgEl.classList.remove('error', 'ok');
+      btnCoopRetryEl.classList.add('hidden');
       return;
     }
     coopLobbyMsgEl.textContent = text;
-    coopLobbyMsgEl.classList.remove('hidden');
+    coopLobbyMsgWrapEl.classList.remove('hidden');
     coopLobbyMsgEl.classList.toggle('error', kind === 'error');
     coopLobbyMsgEl.classList.toggle('ok', kind === 'ok');
+    btnCoopRetryEl.classList.toggle('hidden', !(showRetry || kind === 'error'));
   }
 
   function setP2pStatus(text, connected = false) {
@@ -24681,21 +26504,30 @@ body.touch-active .hud-editor-panel {
       if (isOwnRoom) {
         btn.disabled = true;
         btn.classList.add('own-room');
-      } else {
-        btn.addEventListener('click', () => {
-          if (room.code) {
-            coopCodeInputEl.value = String(room.code);
-            void joinCoopByCode(String(room.code), room.serverBase || '');
-          }
-        });
+      } else if (room.code) {
+        btn.dataset.roomCode = String(room.code);
+        btn.dataset.serverBase = String(room.serverBase || '');
       }
       coopRoomsListEl.append(btn);
     }
   }
 
+  // Single delegated click listener for room list (zero per-render listener churn)
+  coopRoomsListEl.addEventListener('click', (e) => {
+    const btn = e.target && e.target.closest ? e.target.closest('.coop-room-item') : null;
+    if (!btn || btn.disabled) return;
+    const code = btn.dataset.roomCode || '';
+    const srvBase = btn.dataset.serverBase || '';
+    if (code) {
+      coopCodeInputEl.value = code;
+      void joinCoopByCode(code, srvBase);
+    }
+  });
+
   async function discoverCoopRooms(activeScan = false, force = false) {
     if (!HRUM.COOP) return null;
     if (coopDiscoverInFlight && !activeScan) return null;
+    const myEpoch = lobbyOpenEpoch;
     coopDiscoverInFlight = true;
     lastAutoDiscoverMs = performance.now();
 
@@ -24723,7 +26555,7 @@ body.touch-active .hud-editor-panel {
       coopDiscoverInFlight = false;
     }
 
-    if (!coopLobbyOpen) return data;
+    if (!coopLobbyOpen || myEpoch !== lobbyOpenEpoch) return data;
 
     if (!data || data.ok === false) {
       if (activeScan && activeCoopTab === 'lan') {
@@ -24767,6 +26599,7 @@ body.touch-active .hud-editor-panel {
     if (!HRUM.COOP) return;
     closePauseMenu();
     coopLobbyOpen = true;
+    lobbyOpenEpoch++;
     lastLobbyPollMs = 0;
     lastAutoDiscoverMs = performance.now();
     lastDiscoveredRooms = [];
@@ -24795,6 +26628,7 @@ body.touch-active .hud-editor-panel {
   function closeCoopLobby({ leave = true, showTitle = true } = {}) {
     const wasOpen = coopLobbyOpen;
     coopLobbyOpen = false;
+    lobbyOpenEpoch++;
     screenCoopEl.classList.add('hidden');
     coopHostBoxEl.classList.add('hidden');
     if (leave) {
@@ -25020,11 +26854,12 @@ body.touch-active .hud-editor-panel {
 
   async function handleCoopCreateRoom() {
     if (!HRUM.COOP) return;
+    const myEpoch = lobbyOpenEpoch;
     // Хост всегда создаёт комнату на своём локальном сервере, даже если ранее вводил чужой IP
     const hostBase = HRUM.COOP.getLocalOriginBase?.() || getCoopServerInputValue();
     setCoopLobbyMsg('Создаём комнату в Wi-Fi...', '');
     const data = await HRUM.COOP.createRoom(hostBase, 'Хост');
-    if (!coopLobbyOpen) return;
+    if (!coopLobbyOpen || myEpoch !== lobbyOpenEpoch) return;
 
     if (!data || !data.ok || !data.code) {
       setCoopLobbyMsg(data?.error || 'Не удалось создать комнату', 'error');
@@ -25086,9 +26921,10 @@ body.touch-active .hud-editor-panel {
 
   async function joinCoopByCode(rawCode, explicitServerBase = '') {
     if (!HRUM.COOP || coopJoinInFlight) return;
+    const myEpoch = lobbyOpenEpoch;
     const cleanCode = String(rawCode || '').trim();
     if (!cleanCode) {
-      setCoopLobbyMsg('Введи 4-значный код комнаты', 'error');
+      setCoopLobbyMsg('Введи 4-значный код комнаты', 'error', false);
       return;
     }
 
@@ -25106,7 +26942,7 @@ body.touch-active .hud-editor-panel {
         : typeof HRUM.COOP.joinRoomSmart === 'function'
           ? await HRUM.COOP.joinRoomSmart(serverUrl, cleanCode, 'Друг')
           : await HRUM.COOP.joinRoom(serverUrl, cleanCode, 'Друг');
-      if (!coopLobbyOpen) return;
+      if (!coopLobbyOpen || myEpoch !== lobbyOpenEpoch) return;
 
       if (!data || !data.ok) {
         if (data && data.apIsolated === true && data.error) {
@@ -25524,6 +27360,48 @@ body.touch-active .hud-editor-panel {
     btnCoopBackEl.blur();
     closeCoopLobby({ leave: true, showTitle: true });
   });
+
+  btnCoopRetryEl.addEventListener('click', () => {
+    btnCoopRetryEl.blur();
+    void handleNetRetryAction();
+  });
+
+  btnNetRetryEl.addEventListener('click', () => {
+    btnNetRetryEl.blur();
+    void handleNetRetryAction();
+  });
+
+  btnNetMenuEl.addEventListener('click', () => {
+    btnNetMenuEl.blur();
+    handleReturnToMenu();
+  });
+
+  btnDbgCloseEl.addEventListener('click', () => {
+    btnDbgCloseEl.blur();
+    setDebugOverlayVisible(false, true);
+  });
+
+  // Долгий тап (600ms) по версии в меню переключает встроенный Debug HUD
+  let versionLongPressTimer = null;
+  function startVersionLongPress() {
+    if (versionLongPressTimer !== null) clearTimeout(versionLongPressTimer);
+    versionLongPressTimer = setTimeout(() => {
+      versionLongPressTimer = null;
+      toggleDebugOverlay();
+    }, 600);
+  }
+  function cancelVersionLongPress() {
+    if (versionLongPressTimer !== null) {
+      clearTimeout(versionLongPressTimer);
+      versionLongPressTimer = null;
+    }
+  }
+  appVersionBadgeEl.addEventListener('mousedown', startVersionLongPress);
+  appVersionBadgeEl.addEventListener('mouseup', cancelVersionLongPress);
+  appVersionBadgeEl.addEventListener('mouseleave', cancelVersionLongPress);
+  appVersionBadgeEl.addEventListener('touchstart', startVersionLongPress, { passive: true });
+  appVersionBadgeEl.addEventListener('touchend', cancelVersionLongPress, { passive: true });
+  appVersionBadgeEl.addEventListener('touchcancel', cancelVersionLongPress, { passive: true });
 
   btnCutsceneFinishEl.addEventListener('click', () => {
     btnCutsceneFinishEl.blur();
@@ -26470,6 +28348,9 @@ body.touch-active .hud-editor-panel {
     if (coopLobbyOpen) {
       syncCoopLobbyStatus(now);
     }
+    if (netDebugEnabled) {
+      updateNetDebugOverlay(now, false);
+    }
     tickAchievementToast(dt);
     sfx.updateMusic?.(state, dt);
     ctx.setTransform(currentDpr, 0, 0, currentDpr, 0, 0);
@@ -26497,6 +28378,14 @@ body.touch-active .hud-editor-panel {
       touchPref = 'on';
     } else if (params.get('touch') === '0') {
       touchPref = 'off';
+    }
+
+    if (params.get('netdebug') === '1') {
+      setDebugOverlayVisible(true, false);
+    } else if (params.get('netdebug') === '0') {
+      setDebugOverlayVisible(false, false);
+    } else if (netDebugEnabled) {
+      setDebugOverlayVisible(true, false);
     }
 
     const sceneParam = params.get('scene');
